@@ -21,10 +21,13 @@ import kotlinx.coroutines.launch
 
 sealed interface Screen {
     data object Home : Screen
+    data object Saved : Screen
     data object Sections : Screen
     data object AyahList : Screen
-    data object AmmaList : Screen
+    data class BucketList(val bucket: Bucket) : Screen
     data object Player : Screen
+    data object Settings : Screen
+    data object GapChoice : Screen
 }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -32,6 +35,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val NETWORK_ERROR = "تحقق من الإنترنت"
         const val FADE_MS = 2000L
         const val PREVIEW_AYAHS = 3
+        const val PREF_SAVED = "saved"
+        const val PREF_GAP_ENABLED = "gap_enabled"
+        const val PREF_GAP_QUARTER = "gap_quarter"
     }
 
     val repo = QuranRepository(app)
@@ -62,9 +68,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var previewingKey by mutableStateOf<String?>(null)
         private set
 
-    // Current source: either an Amma surah (currentSurah != null) or an Ayah item.
+    // Settings: pause between ayahs.
+    var gapEnabled by mutableStateOf(prefs.getBoolean(PREF_GAP_ENABLED, true))
+        private set
+    var gapQuarter by mutableStateOf(prefs.getBoolean(PREF_GAP_QUARTER, false))
+        private set
+
+    val gapSummary: String
+        get() = when {
+            !gapEnabled -> "موقوفة"
+            gapQuarter -> "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            else -> "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+        }
+
+    // Saved items, in the order they were added.
+    var savedKeys by mutableStateOf(loadSaved())
+        private set
+
+    // Current source: either a surah (currentSurah != null) or an Ayah item.
     private var currentSurah: Int? = null
     private var currentItemId: String? = null
+    private var playerBack: Screen = Screen.Sections
+    private var resumeOnForeground = false
 
     private val player: ExoPlayer = ExoPlayer.Builder(app).build()
     private val previewPlayer: ExoPlayer = ExoPlayer.Builder(app).build()
@@ -131,6 +156,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Navigation ----------
 
+    fun openSaved() {
+        screen = Screen.Saved
+    }
+
     fun openSections() {
         screen = Screen.Sections
     }
@@ -139,27 +168,71 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.AyahList
     }
 
-    fun openAmmaList() {
-        screen = Screen.AmmaList
+    fun openBucket(bucket: Bucket) {
+        screen = Screen.BucketList(bucket)
+    }
+
+    fun openSettings() {
+        screen = Screen.Settings
+    }
+
+    fun openGapChoice() {
+        screen = Screen.GapChoice
     }
 
     fun navigateBack() {
         when (screen) {
             Screen.Player -> leavePlayer()
-            Screen.AyahList, Screen.AmmaList -> screen = Screen.Sections
-            Screen.Sections -> screen = Screen.Home
+            Screen.GapChoice -> screen = Screen.Settings
+            Screen.Settings, Screen.Saved, Screen.Sections -> screen = Screen.Home
+            Screen.AyahList, is Screen.BucketList -> screen = Screen.Sections
             Screen.Home -> Unit
         }
     }
 
     fun leavePlayer() {
         finishPreview(resume = false)
-        val fromSurah = currentSurah != null
         if (readAlong) {
             stopInternal()
             clearSource()
         }
-        screen = if (fromSurah) Screen.AmmaList else Screen.AyahList
+        screen = playerBack
+    }
+
+    // ---------- Settings ----------
+
+    fun updateGapEnabled(value: Boolean) {
+        gapEnabled = value
+        prefs.edit().putBoolean(PREF_GAP_ENABLED, value).apply()
+    }
+
+    fun updateGapQuarter(value: Boolean) {
+        gapQuarter = value
+        prefs.edit().putBoolean(PREF_GAP_QUARTER, value).apply()
+    }
+
+    // ---------- Saved items ----------
+
+    private fun loadSaved(): List<String> =
+        prefs.getString(PREF_SAVED, "")
+            ?.split("|")
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+
+    fun isSaved(key: String): Boolean = key in savedKeys
+
+    fun toggleSaved(key: String) {
+        savedKeys = if (key in savedKeys) savedKeys - key else savedKeys + key
+        prefs.edit().putString(PREF_SAVED, savedKeys.joinToString("|")).apply()
+    }
+
+    fun currentKey(): String? =
+        currentSurah?.let { "s:$it" } ?: currentItemId?.let { "a:$it" }
+
+    fun currentSaved(): Boolean = currentKey()?.let { isSaved(it) } ?: false
+
+    fun toggleCurrentSaved() {
+        currentKey()?.let { toggleSaved(it) }
     }
 
     // ---------- Opening items ----------
@@ -169,12 +242,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val same = currentSurah == s.surah && currentItemId == null
         if (same && (isPlaying || inGap)) {
             // Background audio for this surah is still active: just return to it.
+            playerBack = screen
             screen = Screen.Player
             return
         }
+        playerBack = screen
         currentSurah = s.surah
         currentItemId = null
-        sourceTitle = "سورة " + s.name
+        sourceTitle = s.name
         ayahs = s.ayahs
         val saved = prefs.getInt(posKey(s.surah), 0).coerceIn(0, s.ayahs.lastIndex)
         loadAyah(saved, play = true)
@@ -183,6 +258,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openAyahItem(item: AyahItem) {
         finishPreview(resume = false)
+        playerBack = screen
         currentSurah = null
         currentItemId = item.id
         sourceTitle = item.title
@@ -210,7 +286,40 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun posKey(surah: Int): String = "pos_$surah"
 
+    // ---------- Leaving the app ----------
+
+    // Called when the app goes to the background or the screen turns off.
+    fun onAppBackground() {
+        val inPlayer = screen == Screen.Player
+        if (inPlayer && readAlong && (isPlaying || inGap)) {
+            stopInternal()
+            resumeOnForeground = true
+        }
+    }
+
+    // Called when the app comes back to the foreground.
+    fun onAppForeground() {
+        if (!resumeOnForeground) return
+        resumeOnForeground = false
+        if (screen == Screen.Player && ayahs.isNotEmpty()) {
+            loadAyah(index, play = true)
+        }
+    }
+
     // ---------- Core playback ----------
+
+    private fun mediaItem(a: Ayah): MediaItem {
+        val builder = MediaItem.Builder().setUri(a.audio)
+        if (a.hasClip) {
+            builder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(a.clipStartMs)
+                    .setEndPositionMs(a.clipEndMs)
+                    .build()
+            )
+        }
+        return builder.build()
+    }
 
     private fun loadAyah(i: Int, play: Boolean) {
         if (i !in ayahs.indices) return
@@ -221,10 +330,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         index = i
         val surah = currentSurah
         if (surah != null) savePosition(surah, i, play)
-        title = if (surah != null) "$sourceTitle • ${toArabic(i + 1)}" else sourceTitle
+        val base = sourceTitle
+        title = if (surah != null) "$base آ ${toArabic(i + 1)}" else base
         ayahPlayedMs = 0L
         playStartAt = SystemClock.elapsedRealtime()
-        player.setMediaItem(MediaItem.fromUri(ayahs[i].audio))
+        player.setMediaItem(mediaItem(ayahs[i]))
         player.prepare()
         if (play) {
             player.play()
@@ -253,10 +363,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun onAyahEnded() {
         val played = ayahPlayedMs + (SystemClock.elapsedRealtime() - playStartAt)
         ayahPlayedMs = played
-        if (readAlong) {
+        if (readAlong && gapEnabled) {
             inGap = true
             isPlaying = true
-            val gapMs = (played * 3 / 2).coerceAtLeast(300L)
+            val gapMs = (if (gapQuarter) played * 5 / 4 else played * 3 / 2).coerceAtLeast(300L)
             gapJob?.cancel()
             gapJob = viewModelScope.launch {
                 delay(gapMs)
@@ -350,9 +460,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             finishPreview(resume = true)
             return
         }
-        val clips = mutableListOf<String>()
+        val clips = mutableListOf<MediaItem>()
         addLabel(clips, "labels/surah_${s.surah}.mp3")
-        s.ayahs.take(PREVIEW_AYAHS).forEach { clips.add(it.audio) }
+        s.ayahs.take(PREVIEW_AYAHS).forEach { clips.add(mediaItem(it)) }
         startPreview(key, clips, limitMs = null)
     }
 
@@ -362,21 +472,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             finishPreview(resume = true)
             return
         }
-        val clips = mutableListOf<String>()
+        val clips = mutableListOf<MediaItem>()
         addLabel(clips, "labels/${item.id}.mp3")
         addLabel(clips, "labels/istiadha.mp3")
-        item.ayahs.forEach { clips.add(it.audio) }
+        item.ayahs.forEach { clips.add(mediaItem(it)) }
         startPreview(key, clips, limitMs = item.previewSeconds * 1000L)
     }
 
-    private fun addLabel(out: MutableList<String>, assetPath: String) {
+    private fun addLabel(out: MutableList<MediaItem>, assetPath: String) {
         val name = assetPath.removePrefix("labels/")
         if (labelAssets.contains(name)) {
-            out.add("asset:///$assetPath")
+            out.add(MediaItem.fromUri("asset:///$assetPath"))
         }
     }
 
-    private fun startPreview(key: String, clips: List<String>, limitMs: Long?) {
+    private fun startPreview(key: String, clips: List<MediaItem>, limitMs: Long?) {
         if (clips.isEmpty()) return
         if (previewingKey == null) {
             previewMainInGap = inGap
@@ -398,7 +508,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         previewPlayer.volume = 1f
         errorMessage = null
         previewingKey = key
-        previewPlayer.setMediaItems(clips.map { MediaItem.fromUri(it) })
+        previewPlayer.setMediaItems(clips)
         previewPlayer.prepare()
         previewPlayer.play()
         if (limitMs != null) {
