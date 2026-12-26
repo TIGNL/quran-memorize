@@ -14,4 +14,14 @@ class MainActivity : ComponentActivity() {
             QuraniApp(vm)
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        vm.onAppForeground()
+    }
+
+    override fun onStop() {
+        vm.onAppBackground()
+        super.onStop()
+    }
 }

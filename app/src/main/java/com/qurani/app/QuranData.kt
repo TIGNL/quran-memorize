@@ -8,7 +8,11 @@ data class Ayah(
     val n: Int,
     val text: String,
     val audio: String,
-)
+    val clipStartMs: Long = 0L,
+    val clipEndMs: Long = 0L,
+) {
+    val hasClip: Boolean get() = clipEndMs > clipStartMs
+}
 
 data class Surah(
     val surah: Int,
@@ -20,13 +24,24 @@ data class AyahItem(
     val id: String,
     val title: String,
     val surah: Int,
+    val subtitle: String,
     val previewSeconds: Int,
     val ayahs: List<Ayah>,
 )
 
+data class Bucket(val min: Int, val max: Int, val title: String) {
+    companion object {
+        val ALL = listOf(
+            Bucket(1, 5, "سور من ٥ آيات أو أقل"),
+            Bucket(6, 10, "سور من ٦ إلى ١٠ آيات"),
+            Bucket(11, 15, "سور من ١١ إلى ١٥ آية"),
+        )
+    }
+}
+
 class QuranRepository(context: Context) {
     val ayahItems: List<AyahItem>
-    val amma: List<Surah>
+    val surahs: List<Surah>
 
     init {
         val raw = context.assets.open("quran.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -41,6 +56,7 @@ class QuranRepository(context: Context) {
                     id = o.getString("id"),
                     title = o.getString("title"),
                     surah = o.getInt("surah"),
+                    subtitle = o.optString("subtitle", ""),
                     previewSeconds = o.optInt("previewSeconds", 20),
                     ayahs = parseAyahs(o.getJSONArray("ayahs")),
                 )
@@ -49,9 +65,9 @@ class QuranRepository(context: Context) {
         ayahItems = items
 
         val list = mutableListOf<Surah>()
-        val ammaArr = root.getJSONArray("amma")
-        for (i in 0 until ammaArr.length()) {
-            val o = ammaArr.getJSONObject(i)
+        val surahsArr = root.getJSONArray("surahs")
+        for (i in 0 until surahsArr.length()) {
+            val o = surahsArr.getJSONObject(i)
             list.add(
                 Surah(
                     surah = o.getInt("surah"),
@@ -60,14 +76,35 @@ class QuranRepository(context: Context) {
                 )
             )
         }
-        amma = list
+        surahs = list
     }
+
+    fun surahsIn(bucket: Bucket): List<Surah> =
+        surahs.filter { it.ayahs.size in bucket.min..bucket.max }
+
+    fun surah(number: Int): Surah? = surahs.firstOrNull { it.surah == number }
+
+    fun ayahItem(id: String): AyahItem? = ayahItems.firstOrNull { it.id == id }
+
+    fun surahForKey(key: String): Surah? =
+        if (key.startsWith("s:")) surah(key.removePrefix("s:").toIntOrNull() ?: -1) else null
+
+    fun itemForKey(key: String): AyahItem? =
+        if (key.startsWith("a:")) ayahItem(key.removePrefix("a:")) else null
 
     private fun parseAyahs(arr: JSONArray): List<Ayah> {
         val list = mutableListOf<Ayah>()
         for (i in 0 until arr.length()) {
             val a = arr.getJSONObject(i)
-            list.add(Ayah(a.getInt("n"), a.getString("text"), a.getString("audio")))
+            list.add(
+                Ayah(
+                    n = a.getInt("n"),
+                    text = a.getString("text"),
+                    audio = a.getString("audio"),
+                    clipStartMs = a.optLong("clipStartMs", 0L),
+                    clipEndMs = a.optLong("clipEndMs", 0L),
+                )
+            )
         }
         return list
     }
