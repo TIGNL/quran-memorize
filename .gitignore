@@ -1,0 +1,20 @@
+# Local build output and config
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.DS_Store
+.kotlin/
+
+# Gradle wrapper (GitHub Actions uses setup-gradle instead)
+gradle/
+gradlew
+gradlew.bat
+
+# Generated at build time by the workflow
+data/
+app/src/main/assets/quran.json
+app/src/main/res/font/
