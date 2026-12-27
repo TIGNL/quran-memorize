@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,12 +41,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -59,6 +64,7 @@ private val Gold = Color(0xFFC9A227)
 private val Orange = Color(0xFFF57C00)
 private val Muted = Color(0xFF6B6B6B)
 private val Ink = Color(0xFF1A1A1A)
+private val WordHighlight = Color(0x66F5B942)
 
 private val AmiriQuran = FontFamily(Font(R.font.amiri_quran))
 
@@ -766,15 +772,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     ayah.text.length <= 420 -> 24.sp
                     else -> 19.sp
                 }
-                Text(
-                    text = ayah.text,
-                    fontFamily = AmiriQuran,
-                    fontSize = size,
-                    lineHeight = size * 1.9f,
-                    color = Ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
-                )
+                AyahText(vm, ayah, size, Modifier.fillMaxWidth().verticalScroll(scroll))
             }
         }
 
@@ -805,6 +803,35 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             }
         }
     }
+}
+
+// One ayah of King Fahd words with the word being recited highlighted.
+@Composable
+private fun AyahText(vm: PlayerViewModel, ayah: Ayah, size: TextUnit, modifier: Modifier) {
+    val active = vm.wordIndex
+    val text = remember(ayah.text, ayah.words.size, active) {
+        val parts = ayah.text.split(' ')
+        val word = if (ayah.words.size == parts.size && active in parts.indices) active else -1
+        buildAnnotatedString {
+            for (i in parts.indices) {
+                if (i > 0) append(' ')
+                if (i == word) {
+                    withStyle(SpanStyle(background = WordHighlight, color = Ink)) { append(parts[i]) }
+                } else {
+                    append(parts[i])
+                }
+            }
+        }
+    }
+    Text(
+        text = text,
+        fontFamily = AmiriQuran,
+        fontSize = size,
+        lineHeight = size * 1.9f,
+        color = Ink,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
 }
 
 @Composable
