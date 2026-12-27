@@ -35,6 +35,14 @@ data class AyahItem(
     val ayahs: List<Ayah>,
 )
 
+data class Reciter(
+    val id: String,
+    val name: String,
+    val audioBase: String,
+    val ayahItems: List<AyahItem>,
+    val surahs: List<Surah>,
+)
+
 data class Bucket(val min: Int, val max: Int, val title: String) {
     companion object {
         val ALL = listOf(
@@ -45,46 +53,69 @@ data class Bucket(val min: Int, val max: Int, val title: String) {
     }
 }
 
-class QuranRepository(context: Context) {
-    val ayahItems: List<AyahItem>
-    val surahs: List<Surah>
+class QuranRepository(context: Context, initialReciterId: String? = null) {
+    val reciters: List<Reciter>
+
+    var active: Reciter
+        private set
 
     init {
         val raw = context.assets.open("quran.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
         val root = JSONObject(raw)
 
-        val items = mutableListOf<AyahItem>()
-        val itemsArr = root.getJSONObject("ayahs").getJSONArray("items")
-        for (i in 0 until itemsArr.length()) {
-            val o = itemsArr.getJSONObject(i)
-            items.add(
-                AyahItem(
-                    id = o.getString("id"),
-                    title = o.getString("title"),
-                    surah = o.getInt("surah"),
-                    subtitle = o.optString("subtitle", ""),
-                    previewSeconds = o.optInt("previewSeconds", 20),
-                    ayahs = parseAyahs(o.getJSONArray("ayahs")),
+        val reciterList = mutableListOf<Reciter>()
+        val recitersArr = root.getJSONArray("reciters")
+        for (i in 0 until recitersArr.length()) {
+            val r = recitersArr.getJSONObject(i)
+            val items = mutableListOf<AyahItem>()
+            val itemsArr = r.getJSONObject("ayahs").getJSONArray("items")
+            for (j in 0 until itemsArr.length()) {
+                val o = itemsArr.getJSONObject(j)
+                items.add(
+                    AyahItem(
+                        id = o.getString("id"),
+                        title = o.getString("title"),
+                        surah = o.getInt("surah"),
+                        subtitle = o.optString("subtitle", ""),
+                        previewSeconds = o.optInt("previewSeconds", 20),
+                        ayahs = parseAyahs(o.getJSONArray("ayahs")),
+                    )
+                )
+            }
+            val list = mutableListOf<Surah>()
+            val surahsArr = r.getJSONArray("surahs")
+            for (j in 0 until surahsArr.length()) {
+                val o = surahsArr.getJSONObject(j)
+                list.add(
+                    Surah(
+                        surah = o.getInt("surah"),
+                        name = o.getString("name"),
+                        audio = o.getString("audio"),
+                        ayahs = parseAyahs(o.getJSONArray("ayahs")),
+                    )
+                )
+            }
+            reciterList.add(
+                Reciter(
+                    id = r.getString("id"),
+                    name = r.getString("name"),
+                    audioBase = r.optString("audioBase", ""),
+                    ayahItems = items,
+                    surahs = list,
                 )
             )
         }
-        ayahItems = items
-
-        val list = mutableListOf<Surah>()
-        val surahsArr = root.getJSONArray("surahs")
-        for (i in 0 until surahsArr.length()) {
-            val o = surahsArr.getJSONObject(i)
-            list.add(
-                Surah(
-                    surah = o.getInt("surah"),
-                    name = o.getString("name"),
-                    audio = o.getString("audio"),
-                    ayahs = parseAyahs(o.getJSONArray("ayahs")),
-                )
-            )
-        }
-        surahs = list
+        reciters = reciterList
+        active = reciters.firstOrNull { it.id == initialReciterId } ?: reciters.first()
     }
+
+    fun select(id: String) {
+        reciters.firstOrNull { it.id == id }?.let { active = it }
+    }
+
+    val surahs: List<Surah> get() = active.surahs
+
+    val ayahItems: List<AyahItem> get() = active.ayahItems
 
     fun surahsIn(bucket: Bucket): List<Surah> =
         surahs.filter { it.ayahs.size in bucket.min..bucket.max }
