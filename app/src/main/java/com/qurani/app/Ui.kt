@@ -749,39 +749,31 @@ private fun GapOption(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) GreenMain else CardWhite)
-            .border(
-                width = if (selected) 0.dp else 1.dp,
-                color = Color(0x22000000),
-                shape = RoundedCornerShape(20.dp),
-            )
+            .background(CardWhite)
+            .then(if (selected) Modifier.border(2.dp, Gold, RoundedCornerShape(20.dp)) else Modifier)
             .clickable(onClick = onClick)
-            .padding(18.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = if (selected) Color.White else Ink,
-                fontSize = 22.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
+                color = Ink,
             )
             if (description.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = description,
-                    color = if (selected) Color(0xD9FFFFFF) else Muted,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                )
+                Spacer(Modifier.height(6.dp))
+                Text(description, fontSize = 16.sp, color = Muted)
             }
         }
         if (selected) {
+            Spacer(Modifier.width(8.dp))
             Icon(
                 painter = painterResource(R.drawable.ic_check),
-                contentDescription = "المختار",
-                tint = Color.White,
-                modifier = Modifier.size(28.dp),
+                contentDescription = "مختار",
+                tint = GreenMain,
+                modifier = Modifier.size(30.dp),
             )
         }
     }
