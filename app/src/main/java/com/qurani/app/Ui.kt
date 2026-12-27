@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 private val Cream = Color(0xFFF7F3E8)
 private val CardWhite = Color(0xFFFFFFFF)
@@ -74,6 +75,7 @@ fun QuraniApp(vm: PlayerViewModel) {
                 Screen.Player -> PlayerScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
                 Screen.GapChoice -> GapChoiceScreen(vm)
+                Screen.Downloads -> DownloadsScreen(vm)
             }
             ErrorBanner(vm.errorMessage, vm::dismissError)
         }
@@ -419,6 +421,34 @@ private fun SettingsScreen(vm: PlayerViewModel) {
                     textAlign = TextAlign.Center,
                 )
             }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(GreenMain)
+                    .clickable(onClick = vm::openDownloads)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "التنزيلات",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (vm.totalDownloadedBytes > 0L) {
+                        "المحمّل: ${formatBytes(vm.totalDownloadedBytes)}"
+                    } else {
+                        "تحميل السور للاستماع بدون إنترنت"
+                    },
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -430,17 +460,20 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
             title = "مدة التوقف بين الآيات",
             onBack = vm::navigateBack,
             rightSlot = {
-                Switch(
-                    checked = vm.gapEnabled,
-                    onCheckedChange = vm::updateGapEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = GreenMain,
-                        checkedTrackColor = Color(0xFFA5D6A7),
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = Color(0x55FFFFFF),
-                        uncheckedBorderColor = Color(0x99FFFFFF),
-                    ),
-                )
+                // The switch must point to the right when it is on.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Switch(
+                        checked = vm.gapEnabled,
+                        onCheckedChange = vm::updateGapEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = GreenMain,
+                            checkedTrackColor = Color(0xFFA5D6A7),
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = Color(0x55FFFFFF),
+                            uncheckedBorderColor = Color(0x99FFFFFF),
+                        ),
+                    )
+                }
             },
         )
         Column(
@@ -448,20 +481,29 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             GapOption(
-                title = "ربع مدة الآية",
-                description = "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
-                selected = vm.gapQuarter,
+                title = "مدة الآية فقط",
+                description = "نفس مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
+                selected = vm.gapMode == 0,
                 onClick = {
-                    vm.updateGapQuarter(true)
+                    vm.updateGapMode(0)
                     vm.navigateBack()
                 },
             )
             GapOption(
-                title = "نصف مدة الآية",
-                description = "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
-                selected = !vm.gapQuarter,
+                title = "مدة الآية وربع مدتها",
+                description = "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
+                selected = vm.gapMode == 1,
                 onClick = {
-                    vm.updateGapQuarter(false)
+                    vm.updateGapMode(1)
+                    vm.navigateBack()
+                },
+            )
+            GapOption(
+                title = "مدة الآية ونصف مدتها",
+                description = "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
+                selected = vm.gapMode == 2,
+                onClick = {
+                    vm.updateGapMode(2)
                     vm.navigateBack()
                 },
             )
@@ -504,6 +546,185 @@ private fun GapOption(
                 tint = GreenMain,
                 modifier = Modifier.size(30.dp),
             )
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    val raw = if (mb >= 1.0) {
+        String.format(Locale.US, "%.1f", mb) + " م.ب"
+    } else {
+        String.format(Locale.US, "%.0f", bytes / 1024.0) + " ك.ب"
+    }
+    return raw.map { c ->
+        when {
+            c in '0'..'9' -> '٠' + (c - '0')
+            c == '.' -> '٫'
+            else -> c
+        }
+    }.joinToString("")
+}
+
+// ---------- Downloads ----------
+
+@Composable
+private fun DownloadsActionButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .height(64.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (enabled) GreenMain else Color(0xFF9E9E9E))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun DownloadsScreen(vm: PlayerViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title = "التنزيلات", onBack = vm::navigateBack)
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val allDownloaded = vm.repo.surahs.all { vm.downloads[it.surah]?.downloaded == true }
+                val anyFile = vm.downloads.values.any { it.downloaded || it.downloading }
+                DownloadsActionButton(
+                    text = "تحميل الكل",
+                    enabled = !allDownloaded,
+                    onClick = vm::downloadAll,
+                    modifier = Modifier.weight(1f),
+                )
+                DownloadsActionButton(
+                    text = "حذف الكل",
+                    enabled = anyFile,
+                    onClick = vm::deleteAll,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (vm.totalDownloadedBytes > 0L) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "المحمّل: ${formatBytes(vm.totalDownloadedBytes)}",
+                    fontSize = 17.sp,
+                    color = Muted,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                items(vm.repo.surahs, key = { it.surah }) { surah ->
+                    val state = vm.downloads[surah.surah] ?: DownloadState()
+                    DownloadRow(
+                        name = surah.name,
+                        state = state,
+                        onDownload = { vm.downloadSurah(surah.surah) },
+                        onDelete = { vm.deleteSurah(surah.surah) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadRow(
+    name: String,
+    state: DownloadState,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(88.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(CardWhite)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            val status = when {
+                state.downloaded -> "محمّلة · ${formatBytes(state.sizeBytes)}"
+                state.downloading -> "جارٍ التنزيل ${toArabic(state.progress.coerceIn(0, 100))}٪"
+                state.failed -> "تعذر التنزيل، اضغط لإعادة المحاولة"
+                else -> "غير محمّلة"
+            }
+            Text(status, fontSize = 16.sp, color = if (state.failed) Color(0xFFB3261E) else Muted)
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            state.downloading -> {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(GreenMain),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = toArabic(state.progress.coerceIn(0, 100)),
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            state.downloaded -> {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFB3261E))
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_delete),
+                        contentDescription = "حذف التنزيل",
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(GreenMain)
+                        .clickable(onClick = onDownload),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_download),
+                        contentDescription = "تنزيل السورة",
+                        tint = Color.White,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
         }
     }
 }
