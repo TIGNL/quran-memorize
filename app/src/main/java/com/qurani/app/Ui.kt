@@ -85,7 +85,6 @@ fun QuraniApp(vm: PlayerViewModel) {
                 Screen.Player -> PlayerScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
                 Screen.GapChoice -> GapChoiceScreen(vm)
-                Screen.ReciterChoice -> ReciterChoiceScreen(vm)
                 Screen.Downloads -> DownloadsScreen(vm)
                 Screen.Done -> DoneScreen(vm)
             }
@@ -630,30 +629,6 @@ private fun SettingsScreen(vm: PlayerViewModel) {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
                     .background(GreenMain)
-                    .clickable(onClick = vm::openReciterChoice)
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "القارئ",
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = vm.reciterName,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 16.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(GreenMain)
                     .clickable(onClick = vm::openGapChoice)
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -764,29 +739,6 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
 }
 
 @Composable
-private fun ReciterChoiceScreen(vm: PlayerViewModel) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar(title = "القارئ", onBack = vm::navigateBack)
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            vm.repo.reciters.forEach { reciter ->
-                GapOption(
-                    title = reciter.name,
-                    description = "",
-                    selected = reciter.id == vm.reciterId,
-                    onClick = {
-                        vm.selectReciter(reciter.id)
-                        vm.navigateBack()
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun GapOption(
     title: String,
     description: String,
@@ -797,31 +749,39 @@ private fun GapOption(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(CardWhite)
-            .then(if (selected) Modifier.border(2.dp, Gold, RoundedCornerShape(20.dp)) else Modifier)
+            .background(if (selected) GreenMain else CardWhite)
+            .border(
+                width = if (selected) 0.dp else 1.dp,
+                color = Color(0x22000000),
+                shape = RoundedCornerShape(20.dp),
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 26.sp,
+                color = if (selected) Color.White else Ink,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                color = Ink,
             )
             if (description.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(description, fontSize = 16.sp, color = Muted)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = description,
+                    color = if (selected) Color(0xD9FFFFFF) else Muted,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                )
             }
         }
         if (selected) {
-            Spacer(Modifier.width(8.dp))
             Icon(
                 painter = painterResource(R.drawable.ic_check),
-                contentDescription = "مختار",
-                tint = GreenMain,
-                modifier = Modifier.size(30.dp),
+                contentDescription = "المختار",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp),
             )
         }
     }
@@ -870,7 +830,7 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
         TopBar(title = "التنزيلات", onBack = vm::navigateBack)
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
-                text = "القارئ: ${vm.reciterName}",
+                text = "القارئ: ${vm.repo.active.name}",
                 fontSize = 17.sp,
                 color = Muted,
             )
@@ -902,18 +862,20 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
                     color = Muted,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 items(vm.repo.surahs, key = { it.surah }) { surah ->
                     val state = vm.downloads[surah.surah] ?: DownloadState()
                     DownloadRow(
                         name = surah.name,
                         state = state,
-                        onDownload = { vm.downloadSurah(surah.surah) },
+                        onDownload = {
+                            if (state.failed) vm.deleteSurah(surah.surah)
+                            vm.downloadSurah(surah.surah)
+                        },
                         onDelete = { vm.deleteSurah(surah.surah) },
                     )
                 }
@@ -932,10 +894,9 @@ private fun DownloadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(CardWhite)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
