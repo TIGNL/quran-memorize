@@ -1,9 +1,18 @@
-// Fetch Quran text (Uthmani) and build quran.json for the app.
-// Sources: api.alquran.cloud (text), everyayah.com (audio, Husary Muallim).
+// Build quran.json for the app.
+// Sources: mp3quran.net (audio + ayah/word timings) and King Fahd Complex text
+// (hafs-words.json from the voltarostudio dataset on Hugging Face).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-const AUDIO_BASE = 'https://everyayah.com/data/Husary_Muallim_128kbps/';
+const RECITER_CODE = 'mahmoud-husary/r1';
+const AUDIO_BASE = `https://cdn.mp3quran.net/audio/${RECITER_CODE}/`;
+const API_BASE = `https://api.mp3quran.net/v4/recitations/${RECITER_CODE}`;
+const WORDS_URL =
+  'https://huggingface.co/datasets/voltarostudio/quran-word-timings-mp3quran/resolve/main/hafs-words.json';
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
+const FFPROBE = process.env.FFPROBE || 'ffprobe';
 
 // Short surahs (15 ayahs or fewer): name by surah number.
 const SURAH_NAMES = {
@@ -15,19 +24,11 @@ const SURAH_NAMES = {
   109: 'الكافرون', 110: 'النصر', 111: 'المسد', 112: 'الإخلاص', 113: 'الفلق', 114: 'الناس',
 };
 
-// Ayat al-Kursi (2:255) is recited by Al-Husary in ten phrases, with a long
-// pause after each one. Each part is a time clip of 002255.mp3.
-const KURSI_CLIPS = [
-  [0, 6160],
-  [10400, 13370],
-  [18440, 23490],
-  [29320, 34850],
-  [41290, 50030],
-  [56050, 62460],
-  [68370, 80040],
-  [86060, 91490],
-  [97490, 101630],
-  [105480, 109050],
+// Ayat al-Kursi (2:255) is recited in ten phrases. Each phrase is given by its
+// first and last word in 2:255 (King Fahd word list, 1-based).
+const KURSI_PHRASES = [
+  [1, 5], [6, 7], [8, 12], [13, 19], [20, 26],
+  [27, 32], [33, 40], [41, 44], [45, 47], [48, 50],
 ];
 
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -39,70 +40,177 @@ function pad(n, len) {
   return String(n).padStart(len, '0');
 }
 
-function audioFile(surah, ayah) {
-  return `${pad(surah, 3)}${pad(ayah, 3)}.mp3`;
+function surahAudio(surah) {
+  return `${AUDIO_BASE}${pad(surah, 3)}.mp3`;
 }
 
-async function getJson(url) {
-  for (let attempt = 1; attempt <= 4; attempt++) {
+async function getBuffer(url, headers = {}, attempts = 4) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+      return Buffer.from(await res.arrayBuffer());
     } catch (err) {
-      if (attempt === 4) throw err;
+      if (attempt === attempts) throw err;
       await new Promise((r) => setTimeout(r, 1000 * attempt));
     }
   }
 }
 
-async function fetchSurah(surah) {
-  const json = await getJson(`https://api.alquran.cloud/v1/surah/${surah}/quran-uthmani`);
-  return json.data.ayahs.map((a) => ({
-    n: a.numberInSurah,
-    text: String(a.text).replace(/^\uFEFF/, '').trim(),
-    audio: AUDIO_BASE + audioFile(surah, a.numberInSurah),
-  }));
+async function getJson(url) {
+  return JSON.parse((await getBuffer(url)).toString('utf8'));
 }
 
-// Split the Uthmani text of 2:255 into the ten recited phrases.
-function splitKursi(text) {
-  const clean = text.replace(/^\uFEFF/, '').trim();
-  const phrases = clean
-    .split(/[ۚۗۖ]/)
-    .map((p) => p.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-  // The first phrase is recited in two parts: "الله لا إله إلا هو" then "الحي القيوم".
-  const first = phrases[0].split(' ');
-  const parts = [first.slice(0, 5).join(' '), first.slice(5).join(' '), ...phrases.slice(1)];
-  return parts;
+async function fetchAyahTimings(surah) {
+  const json = await getJson(`${API_BASE}/surahs/${surah}/ayah-timings`);
+  const data = json && json.data;
+  if (!data || !data.complete || !Array.isArray(data.ayahs)) {
+    throw new Error(`ayah timings missing for surah ${surah}`);
+  }
+  return data.ayahs;
 }
+
+async function fetchWordTimings(surah) {
+  const json = await getJson(`${API_BASE}/surahs/${surah}/word-timings`);
+  const data = json && json.data;
+  if (!data || !Array.isArray(data.words)) {
+    throw new Error(`word timings missing for surah ${surah}`);
+  }
+  return data.words;
+}
+
+function ayahText(words, surah, ayah) {
+  const list = words[`${surah}:${ayah}`];
+  if (!list || list.length === 0) throw new Error(`text missing for ${surah}:${ayah}`);
+  return list.map((w) => w[1]).join(' ');
+}
+
+// Timings rows: surah 1 starts at row 1 (the basmala is ayah 1). Other surahs
+// have a row 0 for the basmala, then rows 1..N for the ayahs.
+function timingsForSurah(surah, rows, ayahCount) {
+  const out = new Map();
+  for (const [n, start, end] of rows) {
+    if (surah === 1 || n >= 1) out.set(n, { startMs: start, endMs: end });
+  }
+  for (let i = 1; i <= ayahCount; i++) {
+    const t = out.get(i);
+    if (!t || !(t.endMs > t.startMs)) throw new Error(`bad timings for ${surah}:${i}`);
+  }
+  return out;
+}
+
+// King Fahd text for 2:255, split into the ten recited phrases.
+function kursiPhraseTexts(words) {
+  const list = words['2:255'];
+  if (!list || list.length !== 50) throw new Error(`unexpected 2:255 word count: ${list && list.length}`);
+  return KURSI_PHRASES.map(([a, b]) => list.slice(a - 1, b).map((w) => w[1]).join(' '));
+}
+
+// Cut 2:255 out of the full al-Baqarah file on mp3quran. The file is CBR 128
+// kbps (16 bytes per ms of audio), so only the needed byte range is fetched.
+async function buildKursiClip(wordTimingsAyah255) {
+  const url = surahAudio(2);
+  const head = await getBuffer(url, { Range: 'bytes=0-255' });
+  let audioStart = 0;
+  if (head.subarray(0, 3).toString('latin1') === 'ID3') {
+    const h = head.subarray(0, 10);
+    const tagSize = ((h[6] & 0x7f) << 21) | ((h[7] & 0x7f) << 14) | ((h[8] & 0x7f) << 7) | (h[9] & 0x7f);
+    audioStart = 10 + tagSize;
+  }
+  const BYTES_PER_MS = 16.0; // 128 kbps CBR
+  const words = wordTimingsAyah255;
+  const cutStartMs = Math.floor(words[0][2] - 800);
+  const cutEndMs = Math.ceil(words[words.length - 1][3] + 800);
+  const padMs = 3000;
+  const b0 = Math.max(audioStart, audioStart + Math.floor((cutStartMs - padMs) * BYTES_PER_MS) - 64);
+  const b1 = audioStart + Math.ceil((cutEndMs + padMs) * BYTES_PER_MS) + 64;
+  const part = await getBuffer(url, { Range: `bytes=${b0}-${b1}` });
+  const partOffsetMs = (b0 - audioStart) / BYTES_PER_MS;
+  const ss = cutStartMs / 1000 - partOffsetMs / 1000;
+  const dur = (cutEndMs - cutStartMs) / 1000;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qurani-'));
+  const partFile = path.join(tmpDir, 'part.mp3');
+  const outFile = path.join(tmpDir, 'kursi.mp3');
+  fs.writeFileSync(partFile, part);
+  execFileSync(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', partFile, '-ss', String(ss), '-t', String(dur),
+    '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '1',
+    outFile,
+  ], { stdio: 'inherit' });
+
+  const probe = execFileSync(FFPROBE, [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', outFile,
+  ]).toString();
+  const got = Number(probe);
+  if (!(Math.abs(got - dur) < 0.2)) throw new Error(`kursi clip duration ${got} != ${dur}`);
+
+  const asset = 'app/src/main/assets/audio/kursi.mp3';
+  fs.mkdirSync(path.dirname(asset), { recursive: true });
+  fs.copyFileSync(outFile, asset);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log(`kursi clip: ${cutEndMs - cutStartMs} ms, ${fs.statSync(asset).size} bytes`);
+  return { cutStartMs, cutEndMs };
+}
+
+const words = await getJson(WORDS_URL);
+if (!words['1:1'] || !words['2:255']) throw new Error('unexpected words file');
+
+const basmalaText = ayahText(words, 1, 1);
+
+// ---------- Short surahs ----------
 
 const surahs = [];
 for (const key of Object.keys(SURAH_NAMES)) {
   const surah = Number(key);
-  const ayahs = await fetchSurah(surah);
-  surahs.push({ surah, name: SURAH_NAMES[surah], ayahs });
-  console.log(`surah ${surah} ${SURAH_NAMES[surah]}: ${ayahs.length} ayahs`);
+  const ayahCount = Object.keys(words).filter((k) => k.startsWith(`${surah}:`)).length;
+  if (ayahCount === 0) throw new Error(`no text for surah ${surah}`);
+  const rows = await fetchAyahTimings(surah);
+  const timings = timingsForSurah(surah, rows, ayahCount);
+  const ayahs = [];
+  for (let n = 1; n <= ayahCount; n++) {
+    let text = ayahText(words, surah, n);
+    if (surah !== 1 && n === 1) text = `${basmalaText} ${text}`;
+    const t = timings.get(n);
+    ayahs.push({ n, text, startMs: t.startMs, endMs: t.endMs });
+  }
+  surahs.push({ surah, name: SURAH_NAMES[surah], audio: surahAudio(surah), ayahs });
+  console.log(`surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs`);
 }
 
-const kursiJson = await getJson('https://api.alquran.cloud/v1/ayah/2:255/quran-uthmani');
-const kursiText = String(kursiJson.data.text).replace(/^\uFEFF/, '').trim();
-const kursiParts = splitKursi(kursiText);
-if (kursiParts.length !== KURSI_CLIPS.length) {
-  throw new Error(`kursi parts ${kursiParts.length} != clips ${KURSI_CLIPS.length}`);
-}
-const kursiAudio = AUDIO_BASE + audioFile(2, 255);
-const kursiAyahs = kursiParts.map((text, i) => ({
-  n: i + 1,
-  text,
-  audio: kursiAudio,
-  clipStartMs: KURSI_CLIPS[i][0],
-  clipEndMs: KURSI_CLIPS[i][1],
-}));
+// ---------- Ayat al-Kursi ----------
+
+const baqarahWords = await fetchWordTimings(2);
+const kursiWords = baqarahWords.filter((w) => w[0] === 255).sort((a, b) => a[1] - b[1]);
+const kursiPhraseText = kursiPhraseTexts(words);
+if (kursiWords.length !== 50) throw new Error(`unexpected 2:255 word timings: ${kursiWords.length}`);
+
+const { cutStartMs } = await buildKursiClip(kursiWords);
+const kursiAudio = 'asset:///audio/kursi.mp3';
+const kursiAyahs = KURSI_PHRASES.map(([a, b], i) => {
+  const first = kursiWords[a - 1];
+  const last = kursiWords[b - 1];
+  const prevEnd = a > 1 ? kursiWords[a - 2][3] : null;
+  const nextStart = b < 50 ? kursiWords[b][2] : null;
+  const segStart = first[2];
+  const segEnd = last[3];
+  const clipStart = prevEnd !== null && segStart - prevEnd < 150 ? segStart : segStart - 80;
+  const clipEnd = nextStart !== null ? Math.min(segEnd + 250, nextStart - 40) : segEnd + 300;
+  if (!(clipEnd > clipStart) || clipStart < cutStartMs) {
+    throw new Error(`bad kursi clip for phrase ${i + 1}`);
+  }
+  return {
+    n: i + 1,
+    text: kursiPhraseText[i],
+    audio: kursiAudio,
+    clipStartMs: clipStart - cutStartMs,
+    clipEndMs: clipEnd - cutStartMs,
+  };
+});
 
 const data = {
-  reciter: 'محمود خليل الحصري — المصحف المعلّم',
+  reciter: 'محمود خليل الحصري — المرتل',
   audioBase: AUDIO_BASE,
   ayahs: {
     items: [
