@@ -61,6 +61,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val AYAH_LEAD_MS = 80L
         const val AYAH_TAIL_MS = 250L
         const val AYAH_END_TAIL_MS = 400L
+        const val WORD_POLL_MS = 50L
     }
 
     val repo = QuranRepository(app)
@@ -77,6 +78,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var ayahs by mutableStateOf<List<Ayah>>(emptyList())
         private set
     var index by mutableStateOf(0)
+        private set
+    // Highlighted word in the current ayah (-1 = none).
+    var wordIndex by mutableStateOf(-1)
         private set
     var isPlaying by mutableStateOf(false)
         private set
@@ -128,6 +132,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var gapJob: Job? = null
     private var previewLimitJob: Job? = null
+    private var wordJob: Job? = null
+    private var currentClipStartMs = 0L
 
     // Main playback state saved while a preview plays.
     private var previewPausedMain = false
@@ -418,6 +424,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearSource() {
+        stopWordTracking(clear = true)
         currentSurah = null
         currentSurahAudio = null
         currentItemId = null
@@ -432,6 +439,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         gapJob = null
         inGap = false
         isPlaying = false
+        stopWordTracking(clear = true)
         player.stop()
     }
 
@@ -459,6 +467,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Core playback ----------
 
+    // File range of one ayah: its stored clip (Kursi phrases) or the ayah
+    // timing with a small lead and tail.
+    private fun clipBounds(a: Ayah, prev: Ayah?, next: Ayah?): Pair<Long, Long> {
+        if (a.hasClip) return a.clipStartMs to a.clipEndMs
+        val start = if (prev != null && a.startMs - prev.endMs < 250) {
+            a.startMs
+        } else {
+            (a.startMs - AYAH_LEAD_MS).coerceAtLeast(0L)
+        }
+        val end = if (next != null) {
+            minOf(a.endMs + AYAH_TAIL_MS, next.startMs - 10)
+        } else {
+            a.endMs + AYAH_END_TAIL_MS
+        }
+        return start to end
+    }
+
     // Every recording is one file per surah. An ayah is played by clipping the
     // file to the ayah range (or to its stored clip for the Kursi phrases).
     private fun mediaItem(
@@ -474,23 +499,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             a.audio.isNotEmpty() -> a.audio
             else -> surahAudio ?: ""
         }
-        val start: Long
-        val end: Long
-        if (a.hasClip) {
-            start = a.clipStartMs
-            end = a.clipEndMs
-        } else {
-            start = if (prev != null && a.startMs - prev.endMs < 250) {
-                a.startMs
-            } else {
-                (a.startMs - AYAH_LEAD_MS).coerceAtLeast(0L)
-            }
-            end = if (next != null) {
-                minOf(a.endMs + AYAH_TAIL_MS, next.startMs - 10)
-            } else {
-                a.endMs + AYAH_END_TAIL_MS
-            }
-        }
+        val (start, end) = clipBounds(a, prev, next)
         val builder = MediaItem.Builder().setUri(uri)
         if (end > start) {
             builder.setClippingConfiguration(
@@ -517,14 +526,51 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         ayahPlayedMs = 0L
         playStartAt = SystemClock.elapsedRealtime()
         val list = ayahs
-        player.setMediaItem(mediaItem(surah, currentSurahAudio, list[i], list.getOrNull(i - 1), list.getOrNull(i + 1)))
+        val prev = list.getOrNull(i - 1)
+        val next = list.getOrNull(i + 1)
+        val (start, end) = clipBounds(list[i], prev, next)
+        currentClipStartMs = if (end > start) start else 0L
+        stopWordTracking(clear = true)
+        player.setMediaItem(mediaItem(surah, currentSurahAudio, list[i], prev, next))
         player.prepare()
         if (play) {
             player.play()
             isPlaying = true
+            startWordTracking()
         } else {
             player.pause()
             isPlaying = false
+        }
+    }
+
+    // ---------- Word tracking ----------
+
+    private fun stopWordTracking(clear: Boolean) {
+        wordJob?.cancel()
+        wordJob = null
+        if (clear) wordIndex = -1
+    }
+
+    // Follow the player position inside the clipped ayah and find the word
+    // whose time span contains it.
+    private fun startWordTracking() {
+        wordJob?.cancel()
+        wordJob = null
+        val times = ayahs.getOrNull(index)?.words ?: emptyList()
+        if (times.isEmpty() || !isPlaying || inGap) {
+            wordIndex = -1
+            return
+        }
+        wordJob = viewModelScope.launch {
+            while (isPlaying && !inGap) {
+                val pos = currentClipStartMs + player.currentPosition.coerceAtLeast(0L)
+                var wi = -1
+                for (k in times.indices) {
+                    if (times[k].startMs >= 0 && pos >= times[k].startMs) wi = k
+                }
+                if (wi != wordIndex) wordIndex = wi
+                delay(WORD_POLL_MS)
+            }
         }
     }
 
@@ -544,6 +590,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onAyahEnded() {
+        stopWordTracking(clear = true)
         val played = ayahPlayedMs + (SystemClock.elapsedRealtime() - playStartAt)
         ayahPlayedMs = played
         if (readAlong && gapEnabled) {
@@ -591,6 +638,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             player.pause()
             clockPause()
             isPlaying = false
+            stopWordTracking(clear = false)
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
                 if (index < ayahs.lastIndex) {
@@ -603,6 +651,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 clockResume()
                 player.play()
                 isPlaying = true
+                startWordTracking()
             }
         }
     }
@@ -684,6 +733,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (previewingKey == null) {
             previewMainInGap = inGap
             previewPausedMain = isPlaying || inGap
+            stopWordTracking(clear = false)
             if (inGap) {
                 gapJob?.cancel()
                 gapJob = null
@@ -738,6 +788,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 clockResume()
                 player.play()
                 isPlaying = true
+                startWordTracking()
             }
         }
         previewPausedMain = false

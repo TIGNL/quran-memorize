@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class WordTime(val startMs: Long, val endMs: Long)
+
 data class Ayah(
     val n: Int,
     val text: String,
@@ -12,6 +14,7 @@ data class Ayah(
     val endMs: Long = 0L,
     val clipStartMs: Long = 0L,
     val clipEndMs: Long = 0L,
+    val words: List<WordTime> = emptyList(),
 ) {
     val hasClip: Boolean get() = clipEndMs > clipStartMs
 }
@@ -109,8 +112,19 @@ class QuranRepository(context: Context) {
                     endMs = a.optLong("endMs", 0L),
                     clipStartMs = a.optLong("clipStartMs", 0L),
                     clipEndMs = a.optLong("clipEndMs", 0L),
+                    words = parseWords(a),
                 )
             )
+        }
+        return list
+    }
+
+    private fun parseWords(a: JSONObject): List<WordTime> {
+        val arr = a.optJSONArray("w") ?: return emptyList()
+        val list = ArrayList<WordTime>(arr.length())
+        for (i in 0 until arr.length()) {
+            val pair = arr.getJSONArray(i)
+            list.add(WordTime(pair.getLong(0), pair.getLong(1)))
         }
         return list
     }

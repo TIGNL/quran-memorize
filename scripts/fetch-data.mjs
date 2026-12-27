@@ -79,6 +79,62 @@ async function fetchWordTimings(surah) {
   return data.words;
 }
 
+// Word timings rows: [ayah, wordIndex (1-based), startMs, endMs].
+function wordTimingsForSurah(rows) {
+  const out = new Map();
+  for (const [ayah, idx, start, end] of rows) {
+    if (!out.has(ayah)) out.set(ayah, []);
+    out.get(ayah)[idx - 1] = [start, end];
+  }
+  return out;
+}
+
+// Timings for each displayed word of an ayah: [[startMs, endMs], ...].
+// kfParts holds the King Fahd words, each split into its plain parts (a few
+// words carry a mark such as "۞" with a space). Parts before the last one are
+// untimed and stored as [-1, -1], as are the basmala prefix words. When the
+// timing word split differs from the King Fahd word list, the ayah time is
+// spread over the words by length.
+function alignWordTimings(surah, ayah, kfParts, mp, prefixCount) {
+  const out = [];
+  for (let i = 0; i < prefixCount; i++) out.push([-1, -1]);
+  if (mp.length === 0) throw new Error(`word timings missing for ${surah}:${ayah}`);
+  for (const w of mp) {
+    if (!(w[1] > w[0])) throw new Error(`bad word timing for ${surah}:${ayah}`);
+  }
+  const wordTimes = [];
+  if (mp.length === kfParts.length) {
+    for (const w of mp) wordTimes.push([w[0], w[1]]);
+  } else {
+    console.log(`word split differs for ${surah}:${ayah}: text ${kfParts.length}, timings ${mp.length}`);
+    const weights = kfParts.map((p) => Math.max(1, p.join(' ').length));
+    const total = weights.reduce((a, b) => a + b, 0);
+    const timeAt = (f) => {
+      const x = Math.min(1, Math.max(0, f)) * mp.length;
+      const i = Math.floor(x);
+      if (i >= mp.length) return mp[mp.length - 1][1];
+      return Math.round(mp[i][0] + (mp[i][1] - mp[i][0]) * (x - i));
+    };
+    let acc = 0;
+    for (let i = 0; i < kfParts.length; i++) {
+      const start = timeAt(acc / total);
+      acc += weights[i];
+      let end = timeAt(acc / total);
+      if (end <= start) end = start + 1;
+      wordTimes.push([start, end]);
+    }
+  }
+  for (let i = 0; i < kfParts.length; i++) {
+    for (let k = 0; k < kfParts[i].length - 1; k++) out.push([-1, -1]);
+    out.push(wordTimes[i]);
+  }
+  return out;
+}
+
+function plainParts(word) {
+  return word.split(/\s+/).filter(Boolean);
+}
+
 function ayahText(words, surah, ayah) {
   const list = words[`${surah}:${ayah}`];
   if (!list || list.length === 0) throw new Error(`text missing for ${surah}:${ayah}`);
@@ -158,6 +214,7 @@ const words = await getJson(WORDS_URL);
 if (!words['1:1'] || !words['2:255']) throw new Error('unexpected words file');
 
 const basmalaText = ayahText(words, 1, 1);
+const basmalaWords = words['1:1'].map((w) => w[1]);
 
 // ---------- Short surahs ----------
 
@@ -168,12 +225,17 @@ for (const key of Object.keys(SURAH_NAMES)) {
   if (ayahCount === 0) throw new Error(`no text for surah ${surah}`);
   const rows = await fetchAyahTimings(surah);
   const timings = timingsForSurah(surah, rows, ayahCount);
+  const wordTimings = wordTimingsForSurah(await fetchWordTimings(surah));
   const ayahs = [];
   for (let n = 1; n <= ayahCount; n++) {
-    let text = ayahText(words, surah, n);
-    if (surah !== 1 && n === 1) text = `${basmalaText} ${text}`;
+    const kfWords = words[`${surah}:${n}`];
+    if (!kfWords || kfWords.length === 0) throw new Error(`text missing for ${surah}:${n}`);
+    const kfParts = kfWords.map((w) => plainParts(w[1]));
+    const prefix = (surah !== 1 && n === 1 ? basmalaWords : []).flatMap(plainParts);
+    const text = [...prefix, ...kfParts.flat()].join(' ');
     const t = timings.get(n);
-    ayahs.push({ n, text, startMs: t.startMs, endMs: t.endMs });
+    const w = alignWordTimings(surah, n, kfParts, wordTimings.get(n) || [], prefix.length);
+    ayahs.push({ n, text, startMs: t.startMs, endMs: t.endMs, w });
   }
   surahs.push({ surah, name: SURAH_NAMES[surah], audio: surahAudio(surah), ayahs });
   console.log(`surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs`);
@@ -200,12 +262,18 @@ const kursiAyahs = KURSI_PHRASES.map(([a, b], i) => {
   if (!(clipEnd > clipStart) || clipStart < cutStartMs) {
     throw new Error(`bad kursi clip for phrase ${i + 1}`);
   }
+  // Word times inside the bundled clip.
+  const w = kursiWords.slice(a - 1, b).map((word) => [
+    Math.max(0, word[2] - cutStartMs - (clipStart - cutStartMs)),
+    Math.max(1, word[3] - cutStartMs - (clipStart - cutStartMs)),
+  ]);
   return {
     n: i + 1,
     text: kursiPhraseText[i],
     audio: kursiAudio,
     clipStartMs: clipStart - cutStartMs,
     clipEndMs: clipEnd - cutStartMs,
+    w,
   };
 });
 
