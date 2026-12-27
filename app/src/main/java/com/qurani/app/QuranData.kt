@@ -7,7 +7,9 @@ import org.json.JSONObject
 data class Ayah(
     val n: Int,
     val text: String,
-    val audio: String,
+    val audio: String = "",
+    val startMs: Long = 0L,
+    val endMs: Long = 0L,
     val clipStartMs: Long = 0L,
     val clipEndMs: Long = 0L,
 ) {
@@ -17,6 +19,7 @@ data class Ayah(
 data class Surah(
     val surah: Int,
     val name: String,
+    val audio: String,
     val ayahs: List<Ayah>,
 )
 
@@ -72,6 +75,7 @@ class QuranRepository(context: Context) {
                 Surah(
                     surah = o.getInt("surah"),
                     name = o.getString("name"),
+                    audio = o.getString("audio"),
                     ayahs = parseAyahs(o.getJSONArray("ayahs")),
                 )
             )
@@ -100,7 +104,9 @@ class QuranRepository(context: Context) {
                 Ayah(
                     n = a.getInt("n"),
                     text = a.getString("text"),
-                    audio = a.getString("audio"),
+                    audio = a.optString("audio", ""),
+                    startMs = a.optLong("startMs", 0L),
+                    endMs = a.optLong("endMs", 0L),
                     clipStartMs = a.optLong("clipStartMs", 0L),
                     clipEndMs = a.optLong("clipEndMs", 0L),
                 )

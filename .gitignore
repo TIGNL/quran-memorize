@@ -17,4 +17,5 @@ gradlew.bat
 # Generated at build time by the workflow
 data/
 app/src/main/assets/quran.json
+app/src/main/assets/audio/
 app/src/main/res/font/
