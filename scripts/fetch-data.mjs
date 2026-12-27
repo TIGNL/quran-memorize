@@ -11,16 +11,8 @@ const WORDS_URL =
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.FFPROBE || 'ffprobe';
 
-// Reciters offered by the app. The first one is the default.
+// Reciter used by the app (the muallim voice only).
 const RECITERS = [
-  {
-    id: 'murattal',
-    name: 'محمود خليل الحصري — المرتل',
-    apiBase: 'https://api.mp3quran.net/v4/recitations/mahmoud-husary/r1',
-    audioBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1/',
-    kursiAsset: 'app/src/main/assets/audio/kursi.mp3',
-    basmalaAsset: 'app/src/main/assets/audio/basmala.mp3',
-  },
   {
     id: 'muallim',
     name: 'محمود خليل الحصري — المصحف المعلم',
@@ -46,14 +38,6 @@ const MUALLIM_KURSI_PHRASES = [
   [1, 5], [6, 7], [8, 12], [13, 19], [20, 26],
   [27, 32], [33, 40], [41, 44], [45, 47], [48, 50],
 ];
-
-// The murattal stops at six places, so his 2:255 is seven phrases. The word
-// timings are continuous at these stops, so the cut points come from the real
-// silence in his recording (ms from the start of his Kursi clip).
-const MURATTAL_KURSI_PHRASES = [
-  [1, 7], [8, 12], [13, 19], [20, 26], [27, 40], [41, 47], [48, 50],
-];
-const MURATTAL_KURSI_CUTS_MS = [720, 9235, 15620, 21330, 30220, 46205, 55655, 60584];
 
 // A real stop of the reciter (a gap of 500 ms or more between two words)
 // starts a new piece.
@@ -391,7 +375,7 @@ async function buildReciter(reciter) {
     throw new Error(`unexpected 2:255 word timings for ${reciter.id}: ${kursiWords.length}`);
   }
 
-  const phrases = reciter.id === 'murattal' ? MURATTAL_KURSI_PHRASES : MUALLIM_KURSI_PHRASES;
+  const phrases = MUALLIM_KURSI_PHRASES;
   const phraseText = kursiPhraseTexts(phrases, words);
   const { cutStartMs, cutEndMs } = await buildKursiClip(reciter, kursiWords);
   const clipDur = cutEndMs - cutStartMs;
@@ -403,19 +387,12 @@ async function buildReciter(reciter) {
     const nextStart = b < 50 ? kursiWords[b][2] : null;
     const segStart = first[2];
     const segEnd = last[3];
-    let clipStart;
-    let clipEnd;
-    if (reciter.id === 'murattal') {
-      clipStart = MURATTAL_KURSI_CUTS_MS[i];
-      clipEnd = Math.min(MURATTAL_KURSI_CUTS_MS[i + 1], clipDur);
-    } else {
-      const segStartRel = segStart - cutStartMs;
-      const segEndRel = segEnd - cutStartMs;
-      const prevEndRel = prevEnd !== null ? prevEnd - cutStartMs : null;
-      const nextStartRel = nextStart !== null ? nextStart - cutStartMs : null;
-      clipStart = prevEndRel !== null && segStartRel - prevEndRel < 150 ? segStartRel : segStartRel - 80;
-      clipEnd = nextStartRel !== null ? Math.min(segEndRel + 250, nextStartRel - 40) : segEndRel + 300;
-    }
+    const segStartRel = segStart - cutStartMs;
+    const segEndRel = segEnd - cutStartMs;
+    const prevEndRel = prevEnd !== null ? prevEnd - cutStartMs : null;
+    const nextStartRel = nextStart !== null ? nextStart - cutStartMs : null;
+    const clipStart = prevEndRel !== null && segStartRel - prevEndRel < 150 ? segStartRel : segStartRel - 80;
+    const clipEnd = nextStartRel !== null ? Math.min(segEndRel + 250, nextStartRel - 40) : segEndRel + 300;
     if (!(clipEnd > clipStart) || clipStart < 0 || clipEnd > clipDur + 1) {
       throw new Error(`bad kursi clip for ${reciter.id} phrase ${i + 1}`);
     }
@@ -466,7 +443,7 @@ for (const reciter of RECITERS) {
 
 const data = { reciters };
 
-const out = JSON.stringify(data, null, 1);
+const out = JSON.stringify(data);
 const targets = ['data/quran.json', 'app/src/main/assets/quran.json'];
 for (const t of targets) {
   fs.mkdirSync(path.dirname(t), { recursive: true });
