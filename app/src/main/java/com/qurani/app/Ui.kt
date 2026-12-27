@@ -854,20 +854,18 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
                     color = Muted,
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 items(vm.repo.surahs, key = { it.surah }) { surah ->
                     val state = vm.downloads[surah.surah] ?: DownloadState()
                     DownloadRow(
                         name = surah.name,
                         state = state,
-                        onDownload = {
-                            if (state.failed) vm.deleteSurah(surah.surah)
-                            vm.downloadSurah(surah.surah)
-                        },
+                        onDownload = { vm.downloadSurah(surah.surah) },
                         onDelete = { vm.deleteSurah(surah.surah) },
                     )
                 }
@@ -886,9 +884,10 @@ private fun DownloadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(88.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(CardWhite)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
