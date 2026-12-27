@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -32,7 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -83,6 +87,7 @@ fun QuraniApp(vm: PlayerViewModel) {
                 Screen.GapChoice -> GapChoiceScreen(vm)
                 Screen.ReciterChoice -> ReciterChoiceScreen(vm)
                 Screen.Downloads -> DownloadsScreen(vm)
+                Screen.Done -> DoneScreen(vm)
             }
             ErrorBanner(vm.errorMessage, vm::dismissError)
         }
@@ -118,6 +123,7 @@ private fun TopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     rightSlot: (@Composable () -> Unit)? = null,
+    leftSlot: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().height(68.dp).background(GreenDark),
@@ -138,7 +144,7 @@ private fun TopBar(
             )
         }
         Box(Modifier.weight(0.2f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            if (onBack != null) IconTapButton(R.drawable.ic_back, "رجوع", onBack)
+            if (leftSlot != null) leftSlot() else if (onBack != null) IconTapButton(R.drawable.ic_back, "رجوع", onBack)
         }
     }
 }
@@ -214,6 +220,7 @@ private fun HomeScreen(vm: PlayerViewModel) {
         TopBar(
             title = "الرئيسية",
             rightSlot = { IconTapButton(R.drawable.ic_settings, "الإعدادات", vm::openSettings) },
+            leftSlot = { IconTapButton(R.drawable.ic_check, "المنجز", vm::openDone) },
         )
         Column(
             modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -245,10 +252,19 @@ private fun SectionsScreen(vm: PlayerViewModel) {
 
 // ---------- Lists ----------
 
-private fun ayahCountText(surah: Surah): String = "${toArabic(surah.ayahs.size)} آية"
+private fun ayahCountText(surah: Surah): String = "${toArabic(surah.ayahCount)} آية"
+
+private fun doneConfirmTitle(key: String): String =
+    if (key.startsWith("s:")) "هل أتممت حفظ هذه السورة؟" else "هل أتممت حفظ هذه الآية؟"
+
+private fun doneConfirmDescription(key: String): String {
+    val word = if (key.startsWith("s:")) "السورة" else "الآية"
+    return "الضغط على نعم يزيل $word من هذه القائمة ولإعادتها توجه لصفحة المنجزات بالقائمة الرئيسية من أقصى أعلى يسار الشاشة"
+}
 
 @Composable
 private fun BucketScreen(vm: PlayerViewModel, bucket: Bucket) {
+    var pendingDone by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = bucket.title, onBack = vm::navigateBack)
         LazyColumn(
@@ -256,24 +272,38 @@ private fun BucketScreen(vm: PlayerViewModel, bucket: Bucket) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(vm.repo.surahsIn(bucket), key = { it.surah }) { surah ->
+            items(vm.repo.surahsIn(bucket).filter { !vm.isDone("s:${it.surah}") }, key = { it.surah }) { surah ->
                 val key = "s:${surah.surah}"
                 ListRow(
                     title = surah.name,
                     subtitle = ayahCountText(surah),
                     previewing = vm.previewingKey == key,
                     saved = vm.isSaved(key),
+                    done = false,
                     onOpen = { vm.openSurah(surah) },
                     onPreview = { vm.togglePreviewSurah(surah) },
                     onSave = { vm.toggleSaved(key) },
+                    onDone = { pendingDone = key },
                 )
             }
         }
+    }
+    pendingDone?.let { key ->
+        ConfirmDialog(
+            title = doneConfirmTitle(key),
+            description = doneConfirmDescription(key),
+            onConfirm = {
+                vm.addDone(key)
+                pendingDone = null
+            },
+            onDismiss = { pendingDone = null },
+        )
     }
 }
 
 @Composable
 private fun AyahListScreen(vm: PlayerViewModel) {
+    var pendingDone by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "آيات", onBack = vm::navigateBack)
         LazyColumn(
@@ -281,61 +311,142 @@ private fun AyahListScreen(vm: PlayerViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(vm.repo.ayahItems, key = { it.id }) { item ->
+            items(vm.repo.ayahItems.filter { !vm.isDone("a:${it.id}") }, key = { it.id }) { item ->
                 val key = "a:${item.id}"
                 ListRow(
                     title = item.title,
                     subtitle = item.subtitle,
                     previewing = vm.previewingKey == key,
                     saved = vm.isSaved(key),
+                    done = false,
                     onOpen = { vm.openAyahItem(item) },
                     onPreview = { vm.togglePreviewAyahItem(item) },
                     onSave = { vm.toggleSaved(key) },
+                    onDone = { pendingDone = key },
                 )
             }
         }
+    }
+    pendingDone?.let { key ->
+        ConfirmDialog(
+            title = doneConfirmTitle(key),
+            description = doneConfirmDescription(key),
+            onConfirm = {
+                vm.addDone(key)
+                pendingDone = null
+            },
+            onDismiss = { pendingDone = null },
+        )
     }
 }
 
 @Composable
 private fun SavedScreen(vm: PlayerViewModel) {
+    var pendingAdd by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "المحفوظات", onBack = vm::navigateBack)
         if (vm.savedKeys.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("لا يوجد محفوظات بعد", fontSize = 22.sp, color = Muted, textAlign = TextAlign.Center)
-            }
+            EmptyListText("لا يوجد محفوظات بعد")
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(vm.savedKeys, key = { it }) { key ->
-                    val surah = vm.repo.surahForKey(key)
-                    val item = vm.repo.itemForKey(key)
-                    if (surah != null) {
-                        ListRow(
-                            title = surah.name,
-                            subtitle = ayahCountText(surah),
-                            previewing = vm.previewingKey == key,
-                            saved = true,
-                            onOpen = { vm.openSurah(surah) },
-                            onPreview = { vm.togglePreviewSurah(surah) },
-                            onSave = { vm.toggleSaved(key) },
-                        )
-                    } else if (item != null) {
-                        ListRow(
-                            title = item.title,
-                            subtitle = item.subtitle,
-                            previewing = vm.previewingKey == key,
-                            saved = true,
-                            onOpen = { vm.openAyahItem(item) },
-                            onPreview = { vm.togglePreviewAyahItem(item) },
-                            onSave = { vm.toggleSaved(key) },
-                        )
-                    }
-                }
+            KeyList(vm, vm.savedKeys, pendingAdd = { pendingAdd = it }, pendingRestore = { pendingRestore = it })
+        }
+    }
+    pendingAdd?.let { key ->
+        ConfirmDialog(
+            title = doneConfirmTitle(key),
+            description = doneConfirmDescription(key),
+            onConfirm = {
+                vm.addDone(key)
+                pendingAdd = null
+            },
+            onDismiss = { pendingAdd = null },
+        )
+    }
+    pendingRestore?.let { key ->
+        ConfirmDialog(
+            title = "هل تريد إعادة العنصر لقائمته",
+            description = null,
+            onConfirm = {
+                vm.removeDone(key)
+                pendingRestore = null
+            },
+            onDismiss = { pendingRestore = null },
+        )
+    }
+}
+
+@Composable
+private fun DoneScreen(vm: PlayerViewModel) {
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title = "المنجز", onBack = vm::navigateBack)
+        if (vm.doneKeys.isEmpty()) {
+            EmptyListText("لا توجد عناصر منجزة بعد")
+        } else {
+            KeyList(vm, vm.doneKeys, pendingAdd = null, pendingRestore = { pendingRestore = it })
+        }
+    }
+    pendingRestore?.let { key ->
+        ConfirmDialog(
+            title = "هل تريد إعادة العنصر لقائمته",
+            description = null,
+            onConfirm = {
+                vm.removeDone(key)
+                pendingRestore = null
+            },
+            onDismiss = { pendingRestore = null },
+        )
+    }
+}
+
+@Composable
+private fun EmptyListText(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, fontSize = 22.sp, color = Muted, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun KeyList(
+    vm: PlayerViewModel,
+    keys: List<String>,
+    pendingAdd: ((String) -> Unit)?,
+    pendingRestore: (String) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(keys, key = { it }) { key ->
+            val surah = vm.repo.surahForKey(key)
+            val item = vm.repo.itemForKey(key)
+            val done = vm.isDone(key)
+            if (surah != null) {
+                ListRow(
+                    title = surah.name,
+                    subtitle = ayahCountText(surah),
+                    previewing = vm.previewingKey == key,
+                    saved = vm.isSaved(key),
+                    done = done,
+                    onOpen = { vm.openSurah(surah) },
+                    onPreview = { vm.togglePreviewSurah(surah) },
+                    onSave = { vm.toggleSaved(key) },
+                    onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
+                )
+            } else if (item != null) {
+                ListRow(
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    previewing = vm.previewingKey == key,
+                    saved = vm.isSaved(key),
+                    done = done,
+                    onOpen = { vm.openAyahItem(item) },
+                    onPreview = { vm.togglePreviewAyahItem(item) },
+                    onSave = { vm.toggleSaved(key) },
+                    onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
+                )
             }
         }
     }
@@ -347,9 +458,11 @@ private fun ListRow(
     subtitle: String,
     previewing: Boolean,
     saved: Boolean,
+    done: Boolean,
     onOpen: () -> Unit,
     onPreview: () -> Unit,
     onSave: () -> Unit,
+    onDone: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -373,9 +486,11 @@ private fun ListRow(
             Spacer(Modifier.height(4.dp))
             Text(subtitle, fontSize = 16.sp, color = Muted)
         }
-        // RTL: save sits to the right of the preview button.
+        // RTL: save sits to the right of the done button, next to it.
         SaveIconButton(saved = saved, onDark = false, onClick = onSave)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
+        DoneIconButton(done = done, onDark = false, onClick = onDone)
+        Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
                 .size(64.dp)
@@ -391,6 +506,112 @@ private fun ListRow(
                 modifier = Modifier.size(36.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun DoneIconButton(done: Boolean, onDark: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    done -> GreenMain
+                    onDark -> Color(0x26FFFFFF)
+                    else -> Color(0x141B5E20)
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_check),
+            contentDescription = if (done) "إعادة لقائمته" else "منجز",
+            tint = if (done || onDark) Color.White else GreenMain,
+            modifier = Modifier.size(30.dp),
+        )
+    }
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    description: String?,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardWhite,
+        title = {
+            Text(
+                text = title,
+                color = Ink,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        text = if (description != null) {
+            {
+                Text(
+                    text = description,
+                    color = Muted,
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            null
+        },
+        confirmButton = {
+            DialogButton(
+                text = "نعم",
+                icon = R.drawable.ic_check,
+                background = GreenMain,
+                tint = Color.White,
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            DialogButton(
+                text = "لا",
+                icon = R.drawable.ic_close,
+                background = Color(0xFFF1EFE8),
+                tint = Color(0xFFB3261E),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun DialogButton(
+    text: String,
+    @DrawableRes icon: Int,
+    background: Color,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = tint, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -802,23 +1023,34 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     }
 
     Column(Modifier.fillMaxSize().background(Cream)) {
-        TopBar(
-            title = vm.title,
-            onBack = vm::leavePlayer,
-            rightSlot = {
+        // No title here: the bar holds the speed, read-along and save buttons,
+        // with the back button on the other side.
+        Row(
+            modifier = Modifier.fillMaxWidth().height(68.dp).background(GreenDark),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // RTL: the first row sits on the right side of the bar.
+            Row(
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SpeedButton(vm.speed, vm::toggleSpeed)
+                ReadAlongButton(active = vm.readAlong, onClick = vm::toggleReadAlong)
                 if (vm.currentKey() != null) {
                     SaveIconButton(saved = vm.currentSaved(), onDark = true, onClick = vm::toggleCurrentSaved)
-                } else {
-                    Box(Modifier.size(60.dp))
                 }
-            },
-        )
+            }
+            Box(Modifier.width(68.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                IconTapButton(R.drawable.ic_back, "رجوع", vm::leavePlayer)
+            }
+        }
 
         Box(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val ayah = vm.ayahs.getOrNull(vm.index)
+            val ayah = vm.currentAyah()
             val scroll = rememberScrollState()
             LaunchedEffect(vm.index, vm.ayahs) { scroll.scrollTo(0) }
             if (ayah != null) {
@@ -838,10 +1070,15 @@ private fun PlayerScreen(vm: PlayerViewModel) {
         ) {
             // RTL order: far right first.
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                SpeedButton(vm.speed, vm::toggleSpeed)
+                RepeatLetterButton(
+                    letter = "آ",
+                    contentDescription = "تكرار الآية الحالية",
+                    active = false,
+                    onClick = vm::repeatCurrentAyah,
+                )
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                IconTapButton(R.drawable.ic_prev, "الآية السابقة", vm::goPrev, enabled = vm.index > 0)
+                IconTapButton(R.drawable.ic_prev, "الآية السابقة", vm::goPrev, enabled = vm.canGoPrev())
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 PlayPauseButton(active = vm.isPlaying || vm.inGap, onClick = vm::togglePlay)
@@ -851,13 +1088,50 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     R.drawable.ic_next,
                     "الآية التالية",
                     vm::goNext,
-                    enabled = vm.index < vm.ayahs.lastIndex,
+                    enabled = vm.canGoNext(),
                 )
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                ReadAlongButton(active = vm.readAlong, onClick = vm::toggleReadAlong)
+                RepeatLetterButton(
+                    letter = "س",
+                    contentDescription = "تكرار المقطع",
+                    active = vm.repeatSurah,
+                    onClick = vm::toggleRepeatSurah,
+                )
             }
         }
+    }
+}
+
+// Repeat button with a small letter inside the icon: "آ" repeats the current
+// piece, "س" loops the whole source from its beginning.
+@Composable
+private fun RepeatLetterButton(
+    letter: String,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(58.dp)
+            .clip(CircleShape)
+            .background(if (active) Gold else Color(0x33FFFFFF))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_repeat),
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(40.dp),
+        )
+        Text(
+            text = letter,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
