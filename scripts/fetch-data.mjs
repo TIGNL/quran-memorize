@@ -19,6 +19,7 @@ const RECITERS = [
     apiBase: 'https://api.mp3quran.net/v4/recitations/mahmoud-husary/r1',
     audioBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1/',
     kursiAsset: 'app/src/main/assets/audio/kursi.mp3',
+    basmalaAsset: 'app/src/main/assets/audio/basmala.mp3',
   },
   {
     id: 'muallim',
@@ -26,6 +27,7 @@ const RECITERS = [
     apiBase: 'https://api.mp3quran.net/v4/recitations/mahmoud-husary/r6',
     audioBase: 'https://server13.mp3quran.net/husr/Almusshaf-Al-Mo-lim/',
     kursiAsset: 'app/src/main/assets/audio/kursi_muallim.mp3',
+    basmalaAsset: 'app/src/main/assets/audio/basmala_muallim.mp3',
   },
 ];
 
@@ -38,12 +40,24 @@ const SURAH_NAMES = {
   109: 'الكافرون', 110: 'النصر', 111: 'المسد', 112: 'الإخلاص', 113: 'الفلق', 114: 'الناس',
 };
 
-// Ayat al-Kursi (2:255) is recited in ten phrases. Each phrase is given by its
-// first and last word in 2:255 (King Fahd word list, 1-based).
-const KURSI_PHRASES = [
+// Ayat al-Kursi (2:255) phrases, each given by its first and last word in
+// 2:255 (King Fahd word list, 1-based). The muallim stops at ten phrases.
+const MUALLIM_KURSI_PHRASES = [
   [1, 5], [6, 7], [8, 12], [13, 19], [20, 26],
   [27, 32], [33, 40], [41, 44], [45, 47], [48, 50],
 ];
+
+// The murattal stops at six places, so his 2:255 is seven phrases. The word
+// timings are continuous at these stops, so the cut points come from the real
+// silence in his recording (ms from the start of his Kursi clip).
+const MURATTAL_KURSI_PHRASES = [
+  [1, 7], [8, 12], [13, 19], [20, 26], [27, 40], [41, 47], [48, 50],
+];
+const MURATTAL_KURSI_CUTS_MS = [720, 9235, 15620, 21330, 30220, 46205, 55655, 60584];
+
+// A real stop of the reciter (a gap of 500 ms or more between two words)
+// starts a new piece.
+const PAUSE_SPLIT_MS = 500;
 
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 function ar(n) {
@@ -178,11 +192,11 @@ function timingsForSurah(reciter, surah, rows, ayahCount) {
   return out;
 }
 
-// King Fahd text for 2:255, split into the ten recited phrases.
-function kursiPhraseTexts(words) {
+// King Fahd text for 2:255, split into the given phrases.
+function kursiPhraseTexts(phrases, words) {
   const list = words['2:255'];
   if (!list || list.length !== 50) throw new Error(`unexpected 2:255 word count: ${list && list.length}`);
-  return KURSI_PHRASES.map(([a, b]) => list.slice(a - 1, b).map((w) => w[1]).join(' '));
+  return phrases.map(([a, b]) => list.slice(a - 1, b).map((w) => w[1]).join(' '));
 }
 
 // Overlapping word timings: move the start of a word to the end of the word
@@ -193,6 +207,54 @@ function fixOverlaps(list) {
     if (list[k][3] <= list[k][2]) list[k][3] = list[k][2] + 1;
   }
   return list;
+}
+
+// Split one ayah at the real stops of the reciter (a gap of PAUSE_SPLIT_MS or
+// more between two timed words). Untimed word parts stay with the timed word
+// after them. Each piece keeps the ayah number and absolute file times.
+function splitAyahPieces(reciter, surah, ayah, parts, words, startMs, endMs, extra) {
+  if (parts.length !== words.length) {
+    throw new Error(`word list mismatch for ${reciter.id} ${surah}:${ayah}`);
+  }
+  const timed = [];
+  for (let i = 0; i < words.length; i++) if (words[i][0] >= 0) timed.push(i);
+  if (timed.length === 0) throw new Error(`no word timings for ${reciter.id} ${surah}:${ayah}`);
+  const starts = [0];
+  for (let k = 1; k < timed.length; k++) {
+    const gap = words[timed[k]][0] - words[timed[k - 1]][1];
+    if (gap >= PAUSE_SPLIT_MS) starts.push(timed[k - 1] + 1);
+  }
+  const pieces = [];
+  for (let p = 0; p < starts.length; p++) {
+    const a = starts[p];
+    const b = p + 1 < starts.length ? starts[p + 1] : parts.length;
+    const slice = words.slice(a, b);
+    const ts = slice.filter((w) => w[0] >= 0);
+    const last = p + 1 === starts.length;
+    const pieceStart = ts[0][0];
+    const pieceEnd = last ? Math.max(endMs, ts[ts.length - 1][1]) : ts[ts.length - 1][1];
+    if (!(pieceEnd > pieceStart)) throw new Error(`bad piece for ${reciter.id} ${surah}:${ayah}`);
+    pieces.push({
+      n: ayah,
+      text: parts.slice(a, b).join(' '),
+      startMs: pieceStart,
+      endMs: pieceEnd,
+      w: slice,
+      ...extra,
+    });
+  }
+  return pieces;
+}
+
+function tmpDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'qurani-'));
+}
+
+function probeDurationMs(file) {
+  const probe = execFileSync(FFPROBE, [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file,
+  ]).toString();
+  return Number(probe) * 1000;
 }
 
 // Cut 2:255 out of the full al-Baqarah file on mp3quran. The file is CBR 128
@@ -218,9 +280,9 @@ async function buildKursiClip(reciter, wordTimingsAyah255) {
   const ss = cutStartMs / 1000 - partOffsetMs / 1000;
   const dur = (cutEndMs - cutStartMs) / 1000;
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qurani-'));
-  const partFile = path.join(tmpDir, 'part.mp3');
-  const outFile = path.join(tmpDir, 'kursi.mp3');
+  const tmp = tmpDir();
+  const partFile = path.join(tmp, 'part.mp3');
+  const outFile = path.join(tmp, 'kursi.mp3');
   fs.writeFileSync(partFile, part);
   execFileSync(FFMPEG, [
     '-y', '-hide_banner', '-loglevel', 'error',
@@ -229,25 +291,44 @@ async function buildKursiClip(reciter, wordTimingsAyah255) {
     outFile,
   ], { stdio: 'inherit' });
 
-  const probe = execFileSync(FFPROBE, [
-    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', outFile,
-  ]).toString();
-  const got = Number(probe);
-  if (!(Math.abs(got - dur) < 0.2)) throw new Error(`kursi clip duration ${got} != ${dur}`);
+  const got = probeDurationMs(outFile);
+  if (!(Math.abs(got - dur * 1000) < 200)) throw new Error(`kursi clip duration ${got} != ${dur * 1000}`);
 
   const asset = reciter.kursiAsset;
   fs.mkdirSync(path.dirname(asset), { recursive: true });
   fs.copyFileSync(outFile, asset);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`kursi clip (${reciter.id}): ${cutEndMs - cutStartMs} ms, ${fs.statSync(asset).size} bytes`);
   return { cutStartMs, cutEndMs };
 }
 
+// Cut the reciter's basmala out of his Fatiha recording and save it as an
+// asset clip. Returns the clip duration in ms.
+async function buildBasmalaClip(reciter, startMs, endMs) {
+  const url = surahAudio(reciter, 1);
+  const tmp = tmpDir();
+  const srcFile = path.join(tmp, '001.mp3');
+  const outFile = path.join(tmp, 'basmala.mp3');
+  fs.writeFileSync(srcFile, await getBuffer(url));
+  const dur = (endMs - startMs) / 1000;
+  execFileSync(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', srcFile, '-ss', String(startMs / 1000), '-t', String(dur),
+    '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '1',
+    outFile,
+  ], { stdio: 'inherit' });
+  const got = probeDurationMs(outFile);
+  if (!(Math.abs(got - dur * 1000) < 200)) throw new Error(`basmala clip duration ${got} != ${dur * 1000}`);
+  const asset = reciter.basmalaAsset;
+  fs.mkdirSync(path.dirname(asset), { recursive: true });
+  fs.copyFileSync(outFile, asset);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`basmala clip (${reciter.id}): ${endMs - startMs} ms, ${fs.statSync(asset).size} bytes`);
+  return Math.round(got);
+}
+
 const words = await getJson(WORDS_URL);
 if (!words['1:1'] || !words['2:255']) throw new Error('unexpected words file');
-
-const basmalaWords = words['1:1'].map((w) => w[1]);
-const kursiPhraseText = kursiPhraseTexts(words);
 
 async function buildReciter(reciter) {
   console.log(`--- ${reciter.id}: ${reciter.name} ---`);
@@ -255,6 +336,7 @@ async function buildReciter(reciter) {
   // ---------- Short surahs ----------
 
   const surahs = [];
+  let fatihaBasmala = null;
   for (const key of Object.keys(SURAH_NAMES)) {
     const surah = Number(key);
     const ayahCount = Object.keys(words).filter((k) => k.startsWith(`${surah}:`)).length;
@@ -267,15 +349,39 @@ async function buildReciter(reciter) {
       const kfWords = words[`${surah}:${n}`];
       if (!kfWords || kfWords.length === 0) throw new Error(`text missing for ${surah}:${n}`);
       const kfParts = kfWords.map((w) => plainParts(w[1]));
-      const prefix = (surah !== 1 && n === 1 ? basmalaWords : []).flatMap(plainParts);
-      const text = [...prefix, ...kfParts.flat()].join(' ');
+      const parts = kfParts.flat();
       const t = timings.get(n);
-      const w = alignWordTimings(reciter, surah, n, kfParts, wordTimings.get(n) || [], prefix.length);
-      ayahs.push({ n, text, startMs: t.startMs, endMs: t.endMs, w });
+      const w = alignWordTimings(reciter, surah, n, kfParts, wordTimings.get(n) || [], 0);
+      // In al-Fatiha the basmala is ayah 1; no pause follows it.
+      const extra = surah === 1 && n === 1 ? { noGap: true } : {};
+      ayahs.push(...splitAyahPieces(reciter, surah, n, parts, w, t.startMs, t.endMs, extra));
+      if (surah === 1 && n === 1) {
+        const cutStart = Math.max(0, t.startMs - 80);
+        const nextStart = timings.get(2)?.startMs ?? Infinity;
+        const cutEnd = Math.min(t.endMs + 80, nextStart - 10);
+        if (!(cutEnd > cutStart)) throw new Error(`bad basmala range for ${reciter.id}`);
+        fatihaBasmala = { cutStart, cutEnd, words: w, text: parts.join(' ') };
+      }
     }
-    surahs.push({ surah, name: SURAH_NAMES[surah], audio: surahAudio(reciter, surah), ayahs });
-    console.log(`${reciter.id} surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs`);
+    surahs.push({ surah, name: SURAH_NAMES[surah], ayahCount, audio: surahAudio(reciter, surah), ayahs });
+    console.log(`${reciter.id} surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs, ${ayahs.length} pieces`);
   }
+
+  // ---------- Basmala ----------
+
+  const basmalaMs = await buildBasmalaClip(reciter, fatihaBasmala.cutStart, fatihaBasmala.cutEnd);
+  const basmalaWords = fatihaBasmala.words.map(([s, e]) => [
+    Math.max(0, s - fatihaBasmala.cutStart),
+    Math.max(1, e - fatihaBasmala.cutStart),
+  ]);
+  const basmala = {
+    n: 0,
+    text: fatihaBasmala.text,
+    audio: `asset:///audio/${path.basename(reciter.basmalaAsset)}`,
+    clipStartMs: 0,
+    clipEndMs: basmalaMs,
+    w: basmalaWords,
+  };
 
   // ---------- Ayat al-Kursi ----------
 
@@ -285,31 +391,48 @@ async function buildReciter(reciter) {
     throw new Error(`unexpected 2:255 word timings for ${reciter.id}: ${kursiWords.length}`);
   }
 
-  const { cutStartMs } = await buildKursiClip(reciter, kursiWords);
+  const phrases = reciter.id === 'murattal' ? MURATTAL_KURSI_PHRASES : MUALLIM_KURSI_PHRASES;
+  const phraseText = kursiPhraseTexts(phrases, words);
+  const { cutStartMs, cutEndMs } = await buildKursiClip(reciter, kursiWords);
+  const clipDur = cutEndMs - cutStartMs;
   const kursiAudio = `asset:///audio/${path.basename(reciter.kursiAsset)}`;
-  const kursiAyahs = KURSI_PHRASES.map(([a, b], i) => {
+  const kursiAyahs = phrases.map(([a, b], i) => {
     const first = kursiWords[a - 1];
     const last = kursiWords[b - 1];
     const prevEnd = a > 1 ? kursiWords[a - 2][3] : null;
     const nextStart = b < 50 ? kursiWords[b][2] : null;
     const segStart = first[2];
     const segEnd = last[3];
-    const clipStart = prevEnd !== null && segStart - prevEnd < 150 ? segStart : segStart - 80;
-    const clipEnd = nextStart !== null ? Math.min(segEnd + 250, nextStart - 40) : segEnd + 300;
-    if (!(clipEnd > clipStart) || clipStart < cutStartMs) {
+    let clipStart;
+    let clipEnd;
+    if (reciter.id === 'murattal') {
+      clipStart = MURATTAL_KURSI_CUTS_MS[i];
+      clipEnd = Math.min(MURATTAL_KURSI_CUTS_MS[i + 1], clipDur);
+    } else {
+      const segStartRel = segStart - cutStartMs;
+      const segEndRel = segEnd - cutStartMs;
+      const prevEndRel = prevEnd !== null ? prevEnd - cutStartMs : null;
+      const nextStartRel = nextStart !== null ? nextStart - cutStartMs : null;
+      clipStart = prevEndRel !== null && segStartRel - prevEndRel < 150 ? segStartRel : segStartRel - 80;
+      clipEnd = nextStartRel !== null ? Math.min(segEndRel + 250, nextStartRel - 40) : segEndRel + 300;
+    }
+    if (!(clipEnd > clipStart) || clipStart < 0 || clipEnd > clipDur + 1) {
       throw new Error(`bad kursi clip for ${reciter.id} phrase ${i + 1}`);
     }
-    // Word times inside the bundled clip.
-    const w = kursiWords.slice(a - 1, b).map((word) => [
-      Math.max(0, word[2] - cutStartMs - (clipStart - cutStartMs)),
-      Math.max(1, word[3] - cutStartMs - (clipStart - cutStartMs)),
-    ]);
+    // Word times inside the bundled clip, clamped to the phrase clip.
+    const len = clipEnd - clipStart;
+    const w = kursiWords.slice(a - 1, b).map((word) => {
+      let s = Math.min(Math.max(0, word[2] - cutStartMs - clipStart), len - 1);
+      let e = Math.min(Math.max(1, word[3] - cutStartMs - clipStart), len);
+      if (e <= s) e = s + 1;
+      return [s, e];
+    });
     return {
       n: i + 1,
-      text: kursiPhraseText[i],
+      text: phraseText[i],
       audio: kursiAudio,
-      clipStartMs: clipStart - cutStartMs,
-      clipEndMs: clipEnd - cutStartMs,
+      clipStartMs: clipStart,
+      clipEndMs: clipEnd,
       w,
     };
   });
@@ -331,6 +454,7 @@ async function buildReciter(reciter) {
         },
       ],
     },
+    basmala,
     surahs,
   };
 }

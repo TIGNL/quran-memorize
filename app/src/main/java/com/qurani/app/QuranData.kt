@@ -15,6 +15,8 @@ data class Ayah(
     val clipStartMs: Long = 0L,
     val clipEndMs: Long = 0L,
     val words: List<WordTime> = emptyList(),
+    // No pause-for-repetition after this piece (the basmala).
+    val noGap: Boolean = false,
 ) {
     val hasClip: Boolean get() = clipEndMs > clipStartMs
 }
@@ -23,6 +25,7 @@ data class Surah(
     val surah: Int,
     val name: String,
     val audio: String,
+    val ayahCount: Int,
     val ayahs: List<Ayah>,
 )
 
@@ -40,6 +43,8 @@ data class Reciter(
     val name: String,
     val audioBase: String,
     val ayahItems: List<AyahItem>,
+    // Basmala clip played before the surahs other than al-Fatiha.
+    val basmala: Ayah?,
     val surahs: List<Surah>,
 )
 
@@ -86,21 +91,25 @@ class QuranRepository(context: Context, initialReciterId: String? = null) {
             val surahsArr = r.getJSONArray("surahs")
             for (j in 0 until surahsArr.length()) {
                 val o = surahsArr.getJSONObject(j)
+                val ayahs = parseAyahs(o.getJSONArray("ayahs"))
                 list.add(
                     Surah(
                         surah = o.getInt("surah"),
                         name = o.getString("name"),
                         audio = o.getString("audio"),
-                        ayahs = parseAyahs(o.getJSONArray("ayahs")),
+                        ayahCount = o.optInt("ayahCount", ayahs.size),
+                        ayahs = ayahs,
                     )
                 )
             }
+            val basmala = r.optJSONObject("basmala")?.let { parseAyah(it) }
             reciterList.add(
                 Reciter(
                     id = r.getString("id"),
                     name = r.getString("name"),
                     audioBase = r.optString("audioBase", ""),
                     ayahItems = items,
+                    basmala = basmala,
                     surahs = list,
                 )
             )
@@ -118,7 +127,7 @@ class QuranRepository(context: Context, initialReciterId: String? = null) {
     val ayahItems: List<AyahItem> get() = active.ayahItems
 
     fun surahsIn(bucket: Bucket): List<Surah> =
-        surahs.filter { it.ayahs.size in bucket.min..bucket.max }
+        surahs.filter { it.ayahCount in bucket.min..bucket.max }
 
     fun surah(number: Int): Surah? = surahs.firstOrNull { it.surah == number }
 
@@ -132,23 +141,22 @@ class QuranRepository(context: Context, initialReciterId: String? = null) {
 
     private fun parseAyahs(arr: JSONArray): List<Ayah> {
         val list = mutableListOf<Ayah>()
-        for (i in 0 until arr.length()) {
-            val a = arr.getJSONObject(i)
-            list.add(
-                Ayah(
-                    n = a.getInt("n"),
-                    text = a.getString("text"),
-                    audio = a.optString("audio", ""),
-                    startMs = a.optLong("startMs", 0L),
-                    endMs = a.optLong("endMs", 0L),
-                    clipStartMs = a.optLong("clipStartMs", 0L),
-                    clipEndMs = a.optLong("clipEndMs", 0L),
-                    words = parseWords(a),
-                )
-            )
-        }
+        for (i in 0 until arr.length()) list.add(parseAyah(arr.getJSONObject(i)))
         return list
     }
+
+    private fun parseAyah(a: JSONObject): Ayah =
+        Ayah(
+            n = a.optInt("n", 0),
+            text = a.getString("text"),
+            audio = a.optString("audio", ""),
+            startMs = a.optLong("startMs", 0L),
+            endMs = a.optLong("endMs", 0L),
+            clipStartMs = a.optLong("clipStartMs", 0L),
+            clipEndMs = a.optLong("clipEndMs", 0L),
+            words = parseWords(a),
+            noGap = a.optBoolean("noGap", false),
+        )
 
     private fun parseWords(a: JSONObject): List<WordTime> {
         val arr = a.optJSONArray("w") ?: return emptyList()
