@@ -6,18 +6,32 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const RECITER_CODE = 'mahmoud-husary/r1';
-const AUDIO_BASE = `https://cdn.mp3quran.net/audio/${RECITER_CODE}/`;
-const API_BASE = `https://api.mp3quran.net/v4/recitations/${RECITER_CODE}`;
 const WORDS_URL =
   'https://huggingface.co/datasets/voltarostudio/quran-word-timings-mp3quran/resolve/main/hafs-words.json';
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.FFPROBE || 'ffprobe';
 
+// Reciters offered by the app. The first one is the default.
+const RECITERS = [
+  {
+    id: 'murattal',
+    name: 'محمود خليل الحصري — المرتل',
+    apiBase: 'https://api.mp3quran.net/v4/recitations/mahmoud-husary/r1',
+    audioBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1/',
+    kursiAsset: 'app/src/main/assets/audio/kursi.mp3',
+  },
+  {
+    id: 'muallim',
+    name: 'محمود خليل الحصري — المصحف المعلم',
+    apiBase: 'https://api.mp3quran.net/v4/recitations/mahmoud-husary/r6',
+    audioBase: 'https://server13.mp3quran.net/husr/Almusshaf-Al-Mo-lim/',
+    kursiAsset: 'app/src/main/assets/audio/kursi_muallim.mp3',
+  },
+];
+
 // Short surahs (15 ayahs or fewer): name by surah number.
 const SURAH_NAMES = {
   1: 'الفاتحة',
-  60: 'الممتحنة', 61: 'الصف', 62: 'الجمعة', 63: 'المنافقون', 65: 'الطلاق', 66: 'التحريم',
   91: 'الشمس', 93: 'الضحى', 94: 'الشرح', 95: 'التين', 97: 'القدر', 98: 'البينة',
   99: 'الزلزلة', 100: 'العاديات', 101: 'القارعة', 102: 'التكاثر', 103: 'العصر',
   104: 'الهمزة', 105: 'الفيل', 106: 'قريش', 107: 'الماعون', 108: 'الكوثر',
@@ -40,8 +54,8 @@ function pad(n, len) {
   return String(n).padStart(len, '0');
 }
 
-function surahAudio(surah) {
-  return `${AUDIO_BASE}${pad(surah, 3)}.mp3`;
+function surahAudio(reciter, surah) {
+  return `${reciter.audioBase}${pad(surah, 3)}.mp3`;
 }
 
 async function getBuffer(url, headers = {}, attempts = 4) {
@@ -61,20 +75,20 @@ async function getJson(url) {
   return JSON.parse((await getBuffer(url)).toString('utf8'));
 }
 
-async function fetchAyahTimings(surah) {
-  const json = await getJson(`${API_BASE}/surahs/${surah}/ayah-timings`);
+async function fetchAyahTimings(reciter, surah) {
+  const json = await getJson(`${reciter.apiBase}/surahs/${surah}/ayah-timings`);
   const data = json && json.data;
   if (!data || !data.complete || !Array.isArray(data.ayahs)) {
-    throw new Error(`ayah timings missing for surah ${surah}`);
+    throw new Error(`ayah timings missing for ${reciter.id} surah ${surah}`);
   }
   return data.ayahs;
 }
 
-async function fetchWordTimings(surah) {
-  const json = await getJson(`${API_BASE}/surahs/${surah}/word-timings`);
+async function fetchWordTimings(reciter, surah) {
+  const json = await getJson(`${reciter.apiBase}/surahs/${surah}/word-timings`);
   const data = json && json.data;
   if (!data || !Array.isArray(data.words)) {
-    throw new Error(`word timings missing for surah ${surah}`);
+    throw new Error(`word timings missing for ${reciter.id} surah ${surah}`);
   }
   return data.words;
 }
@@ -94,19 +108,28 @@ function wordTimingsForSurah(rows) {
 // words carry a mark such as "۞" with a space). Parts before the last one are
 // untimed and stored as [-1, -1], as are the basmala prefix words. When the
 // timing word split differs from the King Fahd word list, the ayah time is
-// spread over the words by length.
-function alignWordTimings(surah, ayah, kfParts, mp, prefixCount) {
+// spread over the words by length. A word that starts before the previous one
+// ends is moved to start when the previous one ends.
+function alignWordTimings(reciter, surah, ayah, kfParts, mp, prefixCount) {
   const out = [];
   for (let i = 0; i < prefixCount; i++) out.push([-1, -1]);
-  if (mp.length === 0) throw new Error(`word timings missing for ${surah}:${ayah}`);
+  if (mp.length === 0) throw new Error(`word timings missing for ${reciter.id} ${surah}:${ayah}`);
   for (const w of mp) {
-    if (!(w[1] > w[0])) throw new Error(`bad word timing for ${surah}:${ayah}`);
+    if (!(w[1] > w[0])) throw new Error(`bad word timing for ${reciter.id} ${surah}:${ayah}`);
   }
   const wordTimes = [];
   if (mp.length === kfParts.length) {
-    for (const w of mp) wordTimes.push([w[0], w[1]]);
+    let prevEnd = -1;
+    for (const w of mp) {
+      let start = w[0];
+      let end = w[1];
+      if (start < prevEnd) start = prevEnd;
+      if (end <= start) end = start + 1;
+      wordTimes.push([start, end]);
+      prevEnd = end;
+    }
   } else {
-    console.log(`word split differs for ${surah}:${ayah}: text ${kfParts.length}, timings ${mp.length}`);
+    console.log(`word split differs for ${reciter.id} ${surah}:${ayah}: text ${kfParts.length}, timings ${mp.length}`);
     const weights = kfParts.map((p) => Math.max(1, p.join(' ').length));
     const total = weights.reduce((a, b) => a + b, 0);
     const timeAt = (f) => {
@@ -143,14 +166,14 @@ function ayahText(words, surah, ayah) {
 
 // Timings rows: surah 1 starts at row 1 (the basmala is ayah 1). Other surahs
 // have a row 0 for the basmala, then rows 1..N for the ayahs.
-function timingsForSurah(surah, rows, ayahCount) {
+function timingsForSurah(reciter, surah, rows, ayahCount) {
   const out = new Map();
   for (const [n, start, end] of rows) {
     if (surah === 1 || n >= 1) out.set(n, { startMs: start, endMs: end });
   }
   for (let i = 1; i <= ayahCount; i++) {
     const t = out.get(i);
-    if (!t || !(t.endMs > t.startMs)) throw new Error(`bad timings for ${surah}:${i}`);
+    if (!t || !(t.endMs > t.startMs)) throw new Error(`bad timings for ${reciter.id} ${surah}:${i}`);
   }
   return out;
 }
@@ -162,10 +185,20 @@ function kursiPhraseTexts(words) {
   return KURSI_PHRASES.map(([a, b]) => list.slice(a - 1, b).map((w) => w[1]).join(' '));
 }
 
+// Overlapping word timings: move the start of a word to the end of the word
+// before it.
+function fixOverlaps(list) {
+  for (let k = 1; k < list.length; k++) {
+    if (list[k][2] < list[k - 1][3]) list[k][2] = list[k - 1][3];
+    if (list[k][3] <= list[k][2]) list[k][3] = list[k][2] + 1;
+  }
+  return list;
+}
+
 // Cut 2:255 out of the full al-Baqarah file on mp3quran. The file is CBR 128
 // kbps (16 bytes per ms of audio), so only the needed byte range is fetched.
-async function buildKursiClip(wordTimingsAyah255) {
-  const url = surahAudio(2);
+async function buildKursiClip(reciter, wordTimingsAyah255) {
+  const url = surahAudio(reciter, 2);
   const head = await getBuffer(url, { Range: 'bytes=0-255' });
   let audioStart = 0;
   if (head.subarray(0, 3).toString('latin1') === 'ID3') {
@@ -202,99 +235,112 @@ async function buildKursiClip(wordTimingsAyah255) {
   const got = Number(probe);
   if (!(Math.abs(got - dur) < 0.2)) throw new Error(`kursi clip duration ${got} != ${dur}`);
 
-  const asset = 'app/src/main/assets/audio/kursi.mp3';
+  const asset = reciter.kursiAsset;
   fs.mkdirSync(path.dirname(asset), { recursive: true });
   fs.copyFileSync(outFile, asset);
   fs.rmSync(tmpDir, { recursive: true, force: true });
-  console.log(`kursi clip: ${cutEndMs - cutStartMs} ms, ${fs.statSync(asset).size} bytes`);
+  console.log(`kursi clip (${reciter.id}): ${cutEndMs - cutStartMs} ms, ${fs.statSync(asset).size} bytes`);
   return { cutStartMs, cutEndMs };
 }
 
 const words = await getJson(WORDS_URL);
 if (!words['1:1'] || !words['2:255']) throw new Error('unexpected words file');
 
-const basmalaText = ayahText(words, 1, 1);
 const basmalaWords = words['1:1'].map((w) => w[1]);
+const kursiPhraseText = kursiPhraseTexts(words);
 
-// ---------- Short surahs ----------
+async function buildReciter(reciter) {
+  console.log(`--- ${reciter.id}: ${reciter.name} ---`);
 
-const surahs = [];
-for (const key of Object.keys(SURAH_NAMES)) {
-  const surah = Number(key);
-  const ayahCount = Object.keys(words).filter((k) => k.startsWith(`${surah}:`)).length;
-  if (ayahCount === 0) throw new Error(`no text for surah ${surah}`);
-  const rows = await fetchAyahTimings(surah);
-  const timings = timingsForSurah(surah, rows, ayahCount);
-  const wordTimings = wordTimingsForSurah(await fetchWordTimings(surah));
-  const ayahs = [];
-  for (let n = 1; n <= ayahCount; n++) {
-    const kfWords = words[`${surah}:${n}`];
-    if (!kfWords || kfWords.length === 0) throw new Error(`text missing for ${surah}:${n}`);
-    const kfParts = kfWords.map((w) => plainParts(w[1]));
-    const prefix = (surah !== 1 && n === 1 ? basmalaWords : []).flatMap(plainParts);
-    const text = [...prefix, ...kfParts.flat()].join(' ');
-    const t = timings.get(n);
-    const w = alignWordTimings(surah, n, kfParts, wordTimings.get(n) || [], prefix.length);
-    ayahs.push({ n, text, startMs: t.startMs, endMs: t.endMs, w });
+  // ---------- Short surahs ----------
+
+  const surahs = [];
+  for (const key of Object.keys(SURAH_NAMES)) {
+    const surah = Number(key);
+    const ayahCount = Object.keys(words).filter((k) => k.startsWith(`${surah}:`)).length;
+    if (ayahCount === 0) throw new Error(`no text for surah ${surah}`);
+    const rows = await fetchAyahTimings(reciter, surah);
+    const timings = timingsForSurah(reciter, surah, rows, ayahCount);
+    const wordTimings = wordTimingsForSurah(await fetchWordTimings(reciter, surah));
+    const ayahs = [];
+    for (let n = 1; n <= ayahCount; n++) {
+      const kfWords = words[`${surah}:${n}`];
+      if (!kfWords || kfWords.length === 0) throw new Error(`text missing for ${surah}:${n}`);
+      const kfParts = kfWords.map((w) => plainParts(w[1]));
+      const prefix = (surah !== 1 && n === 1 ? basmalaWords : []).flatMap(plainParts);
+      const text = [...prefix, ...kfParts.flat()].join(' ');
+      const t = timings.get(n);
+      const w = alignWordTimings(reciter, surah, n, kfParts, wordTimings.get(n) || [], prefix.length);
+      ayahs.push({ n, text, startMs: t.startMs, endMs: t.endMs, w });
+    }
+    surahs.push({ surah, name: SURAH_NAMES[surah], audio: surahAudio(reciter, surah), ayahs });
+    console.log(`${reciter.id} surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs`);
   }
-  surahs.push({ surah, name: SURAH_NAMES[surah], audio: surahAudio(surah), ayahs });
-  console.log(`surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs`);
+
+  // ---------- Ayat al-Kursi ----------
+
+  const baqarahWords = await fetchWordTimings(reciter, 2);
+  const kursiWords = fixOverlaps(baqarahWords.filter((w) => w[0] === 255).sort((a, b) => a[1] - b[1]));
+  if (kursiWords.length !== 50) {
+    throw new Error(`unexpected 2:255 word timings for ${reciter.id}: ${kursiWords.length}`);
+  }
+
+  const { cutStartMs } = await buildKursiClip(reciter, kursiWords);
+  const kursiAudio = `asset:///audio/${path.basename(reciter.kursiAsset)}`;
+  const kursiAyahs = KURSI_PHRASES.map(([a, b], i) => {
+    const first = kursiWords[a - 1];
+    const last = kursiWords[b - 1];
+    const prevEnd = a > 1 ? kursiWords[a - 2][3] : null;
+    const nextStart = b < 50 ? kursiWords[b][2] : null;
+    const segStart = first[2];
+    const segEnd = last[3];
+    const clipStart = prevEnd !== null && segStart - prevEnd < 150 ? segStart : segStart - 80;
+    const clipEnd = nextStart !== null ? Math.min(segEnd + 250, nextStart - 40) : segEnd + 300;
+    if (!(clipEnd > clipStart) || clipStart < cutStartMs) {
+      throw new Error(`bad kursi clip for ${reciter.id} phrase ${i + 1}`);
+    }
+    // Word times inside the bundled clip.
+    const w = kursiWords.slice(a - 1, b).map((word) => [
+      Math.max(0, word[2] - cutStartMs - (clipStart - cutStartMs)),
+      Math.max(1, word[3] - cutStartMs - (clipStart - cutStartMs)),
+    ]);
+    return {
+      n: i + 1,
+      text: kursiPhraseText[i],
+      audio: kursiAudio,
+      clipStartMs: clipStart - cutStartMs,
+      clipEndMs: clipEnd - cutStartMs,
+      w,
+    };
+  });
+
+  return {
+    id: reciter.id,
+    name: reciter.name,
+    audioBase: reciter.audioBase,
+    ayahs: {
+      items: [
+        {
+          id: 'kursi',
+          title: 'آية الكرسي',
+          surah: 2,
+          ayah: 255,
+          subtitle: `البقرة آ ${ar(255)}`,
+          previewSeconds: 20,
+          ayahs: kursiAyahs,
+        },
+      ],
+    },
+    surahs,
+  };
 }
 
-// ---------- Ayat al-Kursi ----------
+const reciters = [];
+for (const reciter of RECITERS) {
+  reciters.push(await buildReciter(reciter));
+}
 
-const baqarahWords = await fetchWordTimings(2);
-const kursiWords = baqarahWords.filter((w) => w[0] === 255).sort((a, b) => a[1] - b[1]);
-const kursiPhraseText = kursiPhraseTexts(words);
-if (kursiWords.length !== 50) throw new Error(`unexpected 2:255 word timings: ${kursiWords.length}`);
-
-const { cutStartMs } = await buildKursiClip(kursiWords);
-const kursiAudio = 'asset:///audio/kursi.mp3';
-const kursiAyahs = KURSI_PHRASES.map(([a, b], i) => {
-  const first = kursiWords[a - 1];
-  const last = kursiWords[b - 1];
-  const prevEnd = a > 1 ? kursiWords[a - 2][3] : null;
-  const nextStart = b < 50 ? kursiWords[b][2] : null;
-  const segStart = first[2];
-  const segEnd = last[3];
-  const clipStart = prevEnd !== null && segStart - prevEnd < 150 ? segStart : segStart - 80;
-  const clipEnd = nextStart !== null ? Math.min(segEnd + 250, nextStart - 40) : segEnd + 300;
-  if (!(clipEnd > clipStart) || clipStart < cutStartMs) {
-    throw new Error(`bad kursi clip for phrase ${i + 1}`);
-  }
-  // Word times inside the bundled clip.
-  const w = kursiWords.slice(a - 1, b).map((word) => [
-    Math.max(0, word[2] - cutStartMs - (clipStart - cutStartMs)),
-    Math.max(1, word[3] - cutStartMs - (clipStart - cutStartMs)),
-  ]);
-  return {
-    n: i + 1,
-    text: kursiPhraseText[i],
-    audio: kursiAudio,
-    clipStartMs: clipStart - cutStartMs,
-    clipEndMs: clipEnd - cutStartMs,
-    w,
-  };
-});
-
-const data = {
-  reciter: 'محمود خليل الحصري — المرتل',
-  audioBase: AUDIO_BASE,
-  ayahs: {
-    items: [
-      {
-        id: 'kursi',
-        title: 'آية الكرسي',
-        surah: 2,
-        ayah: 255,
-        subtitle: `البقرة آ ${ar(255)}`,
-        previewSeconds: 20,
-        ayahs: kursiAyahs,
-      },
-    ],
-  },
-  surahs,
-};
+const data = { reciters };
 
 const out = JSON.stringify(data, null, 1);
 const targets = ['data/quran.json', 'app/src/main/assets/quran.json'];
