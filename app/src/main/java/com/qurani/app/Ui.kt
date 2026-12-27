@@ -81,6 +81,7 @@ fun QuraniApp(vm: PlayerViewModel) {
                 Screen.Player -> PlayerScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
                 Screen.GapChoice -> GapChoiceScreen(vm)
+                Screen.ReciterChoice -> ReciterChoiceScreen(vm)
                 Screen.Downloads -> DownloadsScreen(vm)
             }
             ErrorBanner(vm.errorMessage, vm::dismissError)
@@ -408,6 +409,30 @@ private fun SettingsScreen(vm: PlayerViewModel) {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
                     .background(GreenMain)
+                    .clickable(onClick = vm::openReciterChoice)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "القارئ",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = vm.reciterName,
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(GreenMain)
                     .clickable(onClick = vm::openGapChoice)
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -518,6 +543,29 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
 }
 
 @Composable
+private fun ReciterChoiceScreen(vm: PlayerViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title = "القارئ", onBack = vm::navigateBack)
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            vm.repo.reciters.forEach { reciter ->
+                GapOption(
+                    title = reciter.name,
+                    description = "",
+                    selected = reciter.id == vm.reciterId,
+                    onClick = {
+                        vm.selectReciter(reciter.id)
+                        vm.navigateBack()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun GapOption(
     title: String,
     description: String,
@@ -541,8 +589,10 @@ private fun GapOption(
                 fontWeight = FontWeight.Bold,
                 color = Ink,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(description, fontSize = 16.sp, color = Muted)
+            if (description.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(description, fontSize = 16.sp, color = Muted)
+            }
         }
         if (selected) {
             Spacer(Modifier.width(8.dp))
@@ -598,6 +648,12 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "التنزيلات", onBack = vm::navigateBack)
         Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Text(
+                text = "القارئ: ${vm.reciterName}",
+                fontSize = 17.sp,
+                color = Muted,
+            )
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
