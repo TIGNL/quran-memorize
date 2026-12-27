@@ -2,6 +2,7 @@ package com.qurani.app
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,9 +16,15 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 sealed interface Screen {
     data object Home : Screen
@@ -28,6 +35,16 @@ sealed interface Screen {
     data object Player : Screen
     data object Settings : Screen
     data object GapChoice : Screen
+    data object Downloads : Screen
+}
+
+data class DownloadState(
+    val downloaded: Boolean = false,
+    val progress: Int = -1,
+    val sizeBytes: Long = 0L,
+    val failed: Boolean = false,
+) {
+    val downloading: Boolean get() = progress in 0..99 && !downloaded
 }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -37,7 +54,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val PREVIEW_AYAHS = 3
         const val PREF_SAVED = "saved"
         const val PREF_GAP_ENABLED = "gap_enabled"
-        const val PREF_GAP_QUARTER = "gap_quarter"
+        const val PREF_GAP_MODE = "gap_mode"
+        const val GAP_AYAH = 0
+        const val GAP_QUARTER = 1
+        const val GAP_HALF = 2
+        const val AYAH_LEAD_MS = 80L
+        const val AYAH_TAIL_MS = 250L
+        const val AYAH_END_TAIL_MS = 400L
     }
 
     val repo = QuranRepository(app)
@@ -71,15 +94,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // Settings: pause between ayahs.
     var gapEnabled by mutableStateOf(prefs.getBoolean(PREF_GAP_ENABLED, true))
         private set
-    var gapQuarter by mutableStateOf(prefs.getBoolean(PREF_GAP_QUARTER, false))
+    var gapMode by mutableStateOf(prefs.getInt(PREF_GAP_MODE, GAP_AYAH))
         private set
 
     val gapSummary: String
         get() = when {
             !gapEnabled -> "موقوفة"
-            gapQuarter -> "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
-            else -> "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            gapMode == GAP_QUARTER -> "مدة الآية وربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            gapMode == GAP_HALF -> "مدة الآية ونصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            else -> "مدة الآية فقط كفترة توقف بين الآيات للتكرار خلف القارئ"
         }
+
+    // Downloads (surah number -> state).
+    var downloads by mutableStateOf<Map<Int, DownloadState>>(emptyMap())
+        private set
+
+    val totalDownloadedBytes: Long
+        get() = downloads.values.filter { it.downloaded }.sumOf { it.sizeBytes }
 
     // Saved items, in the order they were added.
     var savedKeys by mutableStateOf(loadSaved())
@@ -87,6 +118,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // Current source: either a surah (currentSurah != null) or an Ayah item.
     private var currentSurah: Int? = null
+    private var currentSurahAudio: String? = null
     private var currentItemId: String? = null
     private var playerBack: Screen = Screen.Sections
     private var resumeOnForeground = false
@@ -103,6 +135,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var ayahPlayedMs = 0L
     private var playStartAt = 0L
+
+    // Download helpers.
+    private val audioDir: File = File(app.filesDir, "audio").apply { mkdirs() }
+    private val downloadJobs = mutableMapOf<Int, Job>()
+    private var downloadAllJob: Job? = null
 
     private val labelAssets: Set<String> by lazy {
         try {
@@ -144,6 +181,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 errorMessage = NETWORK_ERROR
             }
         })
+
+        val initial = mutableMapOf<Int, DownloadState>()
+        for (s in repo.surahs) {
+            val f = audioFile(s.surah)
+            if (f.exists() && f.length() > 0) {
+                initial[s.surah] = DownloadState(downloaded = true, sizeBytes = f.length())
+            }
+        }
+        downloads = initial
     }
 
     override fun onCleared() {
@@ -180,10 +226,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.GapChoice
     }
 
+    fun openDownloads() {
+        screen = Screen.Downloads
+    }
+
     fun navigateBack() {
         when (screen) {
             Screen.Player -> leavePlayer()
-            Screen.GapChoice -> screen = Screen.Settings
+            Screen.GapChoice, Screen.Downloads -> screen = Screen.Settings
             Screen.Settings, Screen.Saved, Screen.Sections -> screen = Screen.Home
             Screen.AyahList, is Screen.BucketList -> screen = Screen.Sections
             Screen.Home -> Unit
@@ -206,9 +256,107 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean(PREF_GAP_ENABLED, value).apply()
     }
 
-    fun updateGapQuarter(value: Boolean) {
-        gapQuarter = value
-        prefs.edit().putBoolean(PREF_GAP_QUARTER, value).apply()
+    fun updateGapMode(mode: Int) {
+        gapMode = mode
+        prefs.edit().putInt(PREF_GAP_MODE, mode).apply()
+    }
+
+    // ---------- Downloads ----------
+
+    private fun audioFile(surah: Int): File = File(audioDir, "surah_$surah.mp3")
+
+    private fun setDownload(surah: Int, state: DownloadState) {
+        downloads = downloads + (surah to state)
+    }
+
+    fun downloadSurah(surah: Int) {
+        if (downloadJobs[surah]?.isActive == true) return
+        if (audioFile(surah).exists()) return
+        downloadJobs[surah] = viewModelScope.launch { downloadOne(surah) }
+    }
+
+    fun downloadAll() {
+        if (downloadAllJob?.isActive == true) return
+        downloadAllJob = viewModelScope.launch {
+            for (s in repo.surahs) {
+                if (audioFile(s.surah).exists()) continue
+                downloadOne(s.surah)
+            }
+        }
+    }
+
+    private suspend fun downloadOne(surah: Int) {
+        val s = repo.surah(surah) ?: return
+        setDownload(surah, DownloadState(progress = 0))
+        val tmp = File(audioDir, "surah_$surah.part")
+        try {
+            val size = withContext(Dispatchers.IO) {
+                val conn = URL(s.audio).openConnection() as HttpURLConnection
+                try {
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 30000
+                    conn.connect()
+                    if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
+                    val total = conn.contentLengthLong
+                    conn.inputStream.use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var done = 0L
+                            var lastPct = -1
+                            while (true) {
+                                val r = input.read(buf)
+                                if (r < 0) break
+                                out.write(buf, 0, r)
+                                done += r
+                                if (total > 0) {
+                                    val pct = ((done * 100) / total).toInt().coerceIn(0, 100)
+                                    if (pct / 2 != lastPct / 2) {
+                                        lastPct = pct
+                                        setDownload(surah, DownloadState(progress = pct))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+                if (tmp.length() < 1000) throw IllegalStateException("empty file")
+                val dest = audioFile(surah)
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) throw IllegalStateException("rename failed")
+                dest.length()
+            }
+            setDownload(surah, DownloadState(downloaded = true, sizeBytes = size))
+        } catch (e: CancellationException) {
+            tmp.delete()
+            setDownload(surah, DownloadState())
+        } catch (e: Exception) {
+            tmp.delete()
+            setDownload(surah, DownloadState(failed = true))
+            errorMessage = "تعذر تنزيل السورة، تحقق من الإنترنت"
+        } finally {
+            downloadJobs.remove(surah)
+        }
+    }
+
+    fun deleteSurah(surah: Int) {
+        downloadJobs.remove(surah)?.cancel()
+        audioFile(surah).delete()
+        File(audioDir, "surah_$surah.part").delete()
+        setDownload(surah, DownloadState())
+    }
+
+    fun deleteAll() {
+        downloadAllJob?.cancel()
+        downloadAllJob = null
+        downloadJobs.values.forEach { it.cancel() }
+        downloadJobs.clear()
+        for (s in repo.surahs) {
+            audioFile(s.surah).delete()
+            File(audioDir, "surah_${s.surah}.part").delete()
+        }
+        downloads = emptyMap()
     }
 
     // ---------- Saved items ----------
@@ -248,6 +396,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         playerBack = screen
         currentSurah = s.surah
+        currentSurahAudio = s.audio
         currentItemId = null
         sourceTitle = s.name
         ayahs = s.ayahs
@@ -260,6 +409,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         finishPreview(resume = false)
         playerBack = screen
         currentSurah = null
+        currentSurahAudio = null
         currentItemId = item.id
         sourceTitle = item.title
         ayahs = item.ayahs
@@ -269,6 +419,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearSource() {
         currentSurah = null
+        currentSurahAudio = null
         currentItemId = null
         sourceTitle = ""
         title = ""
@@ -308,13 +459,44 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Core playback ----------
 
-    private fun mediaItem(a: Ayah): MediaItem {
-        val builder = MediaItem.Builder().setUri(a.audio)
+    // Every recording is one file per surah. An ayah is played by clipping the
+    // file to the ayah range (or to its stored clip for the Kursi phrases).
+    private fun mediaItem(
+        surahNumber: Int?,
+        surahAudio: String?,
+        a: Ayah,
+        prev: Ayah?,
+        next: Ayah?,
+    ): MediaItem {
+        val local = surahNumber?.let { audioFile(it).takeIf { f -> f.exists() } }
+        val uri = when {
+            local != null -> Uri.fromFile(local).toString()
+            a.audio.isNotEmpty() -> a.audio
+            else -> surahAudio ?: ""
+        }
+        val start: Long
+        val end: Long
         if (a.hasClip) {
+            start = a.clipStartMs
+            end = a.clipEndMs
+        } else {
+            start = if (prev != null && a.startMs - prev.endMs < 250) {
+                a.startMs
+            } else {
+                (a.startMs - AYAH_LEAD_MS).coerceAtLeast(0L)
+            }
+            end = if (next != null) {
+                minOf(a.endMs + AYAH_TAIL_MS, next.startMs - 10)
+            } else {
+                a.endMs + AYAH_END_TAIL_MS
+            }
+        }
+        val builder = MediaItem.Builder().setUri(uri)
+        if (end > start) {
             builder.setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(a.clipStartMs)
-                    .setEndPositionMs(a.clipEndMs)
+                    .setStartPositionMs(start)
+                    .setEndPositionMs(end)
                     .build()
             )
         }
@@ -334,7 +516,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         title = if (surah != null) "$base آ ${toArabic(i + 1)}" else base
         ayahPlayedMs = 0L
         playStartAt = SystemClock.elapsedRealtime()
-        player.setMediaItem(mediaItem(ayahs[i]))
+        val list = ayahs
+        player.setMediaItem(mediaItem(surah, currentSurahAudio, list[i], list.getOrNull(i - 1), list.getOrNull(i + 1)))
         player.prepare()
         if (play) {
             player.play()
@@ -366,7 +549,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (readAlong && gapEnabled) {
             inGap = true
             isPlaying = true
-            val gapMs = (if (gapQuarter) played * 5 / 4 else played * 3 / 2).coerceAtLeast(300L)
+            val gapMs = when (gapMode) {
+                GAP_QUARTER -> played * 5 / 4
+                GAP_HALF -> played * 3 / 2
+                else -> played
+            }.coerceAtLeast(300L)
             gapJob?.cancel()
             gapJob = viewModelScope.launch {
                 delay(gapMs)
@@ -462,7 +649,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         val clips = mutableListOf<MediaItem>()
         addLabel(clips, "labels/surah_${s.surah}.mp3")
-        s.ayahs.take(PREVIEW_AYAHS).forEach { clips.add(mediaItem(it)) }
+        val list = s.ayahs
+        for (i in 0 until minOf(PREVIEW_AYAHS, list.size)) {
+            clips.add(mediaItem(s.surah, s.audio, list[i], list.getOrNull(i - 1), list.getOrNull(i + 1)))
+        }
         startPreview(key, clips, limitMs = null)
     }
 
@@ -475,7 +665,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val clips = mutableListOf<MediaItem>()
         addLabel(clips, "labels/${item.id}.mp3")
         addLabel(clips, "labels/istiadha.mp3")
-        item.ayahs.forEach { clips.add(mediaItem(it)) }
+        val list = item.ayahs
+        for (i in list.indices) {
+            clips.add(mediaItem(null, null, list[i], list.getOrNull(i - 1), list.getOrNull(i + 1)))
+        }
         startPreview(key, clips, limitMs = item.previewSeconds * 1000L)
     }
 
