@@ -37,6 +37,7 @@ sealed interface Screen {
     data object GapChoice : Screen
     data object ReciterChoice : Screen
     data object Downloads : Screen
+    data object Done : Screen
 }
 
 data class DownloadState(
@@ -52,8 +53,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val NETWORK_ERROR = "تحقق من الإنترنت"
         const val FADE_MS = 2000L
-        const val PREVIEW_AYAHS = 3
+        const val PREVIEW_PIECES = 2
         const val PREF_SAVED = "saved"
+        const val PREF_DONE = "done"
         const val PREF_GAP_ENABLED = "gap_enabled"
         const val PREF_GAP_MODE = "gap_mode"
         const val PREF_RECITER = "reciter"
@@ -80,6 +82,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var ayahs by mutableStateOf<List<Ayah>>(emptyList())
         private set
+    // Index in ayahs; -1 shows the basmala before the first ayah of a surah.
     var index by mutableStateOf(0)
         private set
     // Highlighted word in the current ayah (-1 = none).
@@ -92,6 +95,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var speed by mutableStateOf(1f)
         private set
     var readAlong by mutableStateOf(true)
+        private set
+    // Loop the whole source from its beginning after its last piece.
+    var repeatSurah by mutableStateOf(false)
         private set
     var errorMessage by mutableStateOf<String?>(null)
         private set
@@ -127,6 +133,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // Saved items, in the order they were added.
     var savedKeys by mutableStateOf(loadSaved())
+        private set
+
+    // Done (memorized) items, in the order they were added.
+    var doneKeys by mutableStateOf(loadDone())
         private set
 
     // Current source: either a surah (currentSurah != null) or an Ayah item.
@@ -242,11 +252,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Downloads
     }
 
+    fun openDone() {
+        screen = Screen.Done
+    }
+
     fun navigateBack() {
         when (screen) {
             Screen.Player -> leavePlayer()
             Screen.GapChoice, Screen.ReciterChoice, Screen.Downloads -> screen = Screen.Settings
-            Screen.Settings, Screen.Saved, Screen.Sections -> screen = Screen.Home
+            Screen.Settings, Screen.Saved, Screen.Done, Screen.Sections -> screen = Screen.Home
             Screen.AyahList, is Screen.BucketList -> screen = Screen.Sections
             Screen.Home -> Unit
         }
@@ -432,6 +446,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         currentKey()?.let { toggleSaved(it) }
     }
 
+    // ---------- Done items ----------
+
+    private fun loadDone(): List<String> =
+        prefs.getString(PREF_DONE, "")
+            ?.split("|")
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+
+    fun isDone(key: String): Boolean = key in doneKeys
+
+    fun addDone(key: String) {
+        if (key in doneKeys) return
+        doneKeys = doneKeys + key
+        prefs.edit().putString(PREF_DONE, doneKeys.joinToString("|")).apply()
+    }
+
+    fun removeDone(key: String) {
+        doneKeys = doneKeys - key
+        prefs.edit().putString(PREF_DONE, doneKeys.joinToString("|")).apply()
+    }
+
     // ---------- Opening items ----------
 
     fun openSurah(s: Surah) {
@@ -450,7 +485,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         sourceTitle = s.name
         ayahs = s.ayahs
         val saved = prefs.getInt(posKey(s.surah), 0).coerceIn(0, s.ayahs.lastIndex)
-        loadAyah(saved, play = true)
+        val start = if (saved == 0 && basmalaForCurrent() != null) -1 else saved
+        loadAyah(start, play = true)
         screen = Screen.Player
     }
 
@@ -510,8 +546,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Core playback ----------
 
-    // File range of one ayah: its stored clip (Kursi phrases) or the ayah
-    // timing with a small lead and tail.
+    // Basmala played before the first ayah of every surah except al-Fatiha,
+    // where the basmala is ayah 1 itself.
+    private fun basmalaForCurrent(): Ayah? =
+        if (currentSurah != null && currentSurah != 1) repo.active.basmala else null
+
+    // The piece to play at position i (-1 is the basmala).
+    private fun unitAt(i: Int): Ayah? = when {
+        i == -1 -> basmalaForCurrent()
+        i in ayahs.indices -> ayahs[i]
+        else -> null
+    }
+
+    fun currentAyah(): Ayah? = unitAt(index)
+
+    fun canGoPrev(): Boolean = index > 0 || (index == 0 && basmalaForCurrent() != null)
+
+    fun canGoNext(): Boolean = index < ayahs.lastIndex
+
+    // File range of one ayah: its stored clip (Kursi phrases, basmala) or the
+    // ayah timing with a small lead and tail.
     private fun clipBounds(a: Ayah, prev: Ayah?, next: Ayah?): Pair<Long, Long> {
         if (a.hasClip) return a.clipStartMs to a.clipEndMs
         val start = if (prev != null && a.startMs - prev.endMs < 250) {
@@ -556,25 +610,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadAyah(i: Int, play: Boolean) {
-        if (i !in ayahs.indices) return
+        val a = unitAt(i) ?: return
         gapJob?.cancel()
         gapJob = null
         inGap = false
         errorMessage = null
         index = i
-        val surah = currentSurah
+        val basmala = i == -1
+        val surah = if (basmala) null else currentSurah
         if (surah != null) savePosition(surah, i, play)
         val base = sourceTitle
-        title = if (surah != null) "$base آ ${toArabic(i + 1)}" else base
+        title = if (basmala) "$base ${a.text}" else if (surah != null) "$base آ ${toArabic(a.n)}" else base
         ayahPlayedMs = 0L
         playStartAt = SystemClock.elapsedRealtime()
-        val list = ayahs
-        val prev = list.getOrNull(i - 1)
-        val next = list.getOrNull(i + 1)
-        val (start, end) = clipBounds(list[i], prev, next)
+        val prev = if (i > 0) ayahs.getOrNull(i - 1) else null
+        val next = if (basmala) ayahs.getOrNull(0) else ayahs.getOrNull(i + 1)
+        val (start, end) = clipBounds(a, prev, next)
         currentClipStartMs = if (end > start) start else 0L
         stopWordTracking(clear = true)
-        player.setMediaItem(mediaItem(surah, currentSurahAudio, list[i], prev, next))
+        player.setMediaItem(mediaItem(surah, currentSurahAudio, a, prev, next))
         player.prepare()
         if (play) {
             player.play()
@@ -599,7 +653,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun startWordTracking() {
         wordJob?.cancel()
         wordJob = null
-        val times = ayahs.getOrNull(index)?.words ?: emptyList()
+        val times = unitAt(index)?.words ?: emptyList()
         if (times.isEmpty() || !isPlaying || inGap) {
             wordIndex = -1
             return
@@ -620,7 +674,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun savePosition(surah: Int, i: Int, started: Boolean) {
         // When the last ayah starts playing, the surah counts as complete:
         // the saved position goes back to the first ayah.
-        val value = if (started && i == ayahs.lastIndex) 0 else i
+        val value = if (started && i == ayahs.lastIndex) 0 else i.coerceAtLeast(0)
         prefs.edit().putInt(posKey(surah), value).apply()
     }
 
@@ -636,7 +690,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         stopWordTracking(clear = true)
         val played = ayahPlayedMs + (SystemClock.elapsedRealtime() - playStartAt)
         ayahPlayedMs = played
-        if (readAlong && gapEnabled) {
+        // No pause for repetition after the basmala.
+        val noGap = index == -1 || unitAt(index)?.noGap == true
+        if (readAlong && gapEnabled && !noGap) {
             inGap = true
             isPlaying = true
             val gapMs = when (gapMode) {
@@ -659,12 +715,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun advanceAfterEnd() {
         if (index < ayahs.lastIndex) {
             loadAyah(index + 1, play = true)
+        } else if (repeatSurah && ayahs.isNotEmpty()) {
+            // Loop the source from its first piece (the basmala when there is one).
+            restartSource()
         } else {
             gapJob?.cancel()
             gapJob = null
             inGap = false
             isPlaying = false
         }
+    }
+
+    private fun restartSource() {
+        val start = if (basmalaForCurrent() != null) -1 else 0
+        loadAyah(start, play = true)
     }
 
     fun togglePlay() {
@@ -684,11 +748,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             stopWordTracking(clear = false)
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
-                if (index < ayahs.lastIndex) {
-                    loadAyah(index + 1, play = true)
-                } else {
-                    loadAyah(0, play = true)
-                }
+                restartSource()
             } else {
                 errorMessage = null
                 clockResume()
@@ -700,15 +760,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goNext() {
-        if (index >= ayahs.lastIndex) return
+        if (!canGoNext()) return
         val active = isPlaying || inGap
         loadAyah(index + 1, play = active)
     }
 
     fun goPrev() {
-        if (index <= 0) return
+        if (!canGoPrev()) return
         val active = isPlaying || inGap
         loadAyah(index - 1, play = active)
+    }
+
+    // Play the current piece again from its beginning.
+    fun repeatCurrentAyah() {
+        if (unitAt(index) == null) return
+        loadAyah(index, play = true)
+    }
+
+    fun toggleRepeatSurah() {
+        repeatSurah = !repeatSurah
     }
 
     fun toggleSpeed() {
@@ -741,8 +811,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         val clips = mutableListOf<MediaItem>()
         addLabel(clips, "labels/surah_${s.surah}.mp3")
+        // The basmala comes before the first piece, except in al-Fatiha where
+        // it is ayah 1 and so already the first piece.
+        if (s.surah != 1) {
+            repo.active.basmala?.let { clips.add(mediaItem(null, null, it, null, null)) }
+        }
         val list = s.ayahs
-        for (i in 0 until minOf(PREVIEW_AYAHS, list.size)) {
+        for (i in 0 until minOf(PREVIEW_PIECES, list.size)) {
             clips.add(mediaItem(s.surah, s.audio, list[i], list.getOrNull(i - 1), list.getOrNull(i + 1)))
         }
         startPreview(key, clips, limitMs = null)
@@ -758,7 +833,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         addLabel(clips, "labels/${item.id}.mp3")
         addLabel(clips, "labels/istiadha.mp3")
         val list = item.ayahs
-        for (i in list.indices) {
+        for (i in 0 until minOf(PREVIEW_PIECES, list.size)) {
             clips.add(mediaItem(null, null, list[i], list.getOrNull(i - 1), list.getOrNull(i + 1)))
         }
         startPreview(key, clips, limitMs = item.previewSeconds * 1000L)
