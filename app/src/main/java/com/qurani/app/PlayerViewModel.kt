@@ -35,7 +35,6 @@ sealed interface Screen {
     data object Player : Screen
     data object Settings : Screen
     data object GapChoice : Screen
-    data object ReciterChoice : Screen
     data object Downloads : Screen
     data object Done : Screen
 }
@@ -58,8 +57,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val PREF_DONE = "done"
         const val PREF_GAP_ENABLED = "gap_enabled"
         const val PREF_GAP_MODE = "gap_mode"
-        const val PREF_RECITER = "reciter"
-        const val MURATTAL_ID = "murattal"
         const val GAP_AYAH = 0
         const val GAP_QUARTER = 1
         const val GAP_HALF = 2
@@ -70,7 +67,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val prefs = app.getSharedPreferences("qurani", Context.MODE_PRIVATE)
-    val repo = QuranRepository(app, prefs.getString(PREF_RECITER, null))
+    val repo = QuranRepository(app)
 
     var screen by mutableStateOf<Screen>(Screen.Home)
         private set
@@ -102,12 +99,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var errorMessage by mutableStateOf<String?>(null)
         private set
     var previewingKey by mutableStateOf<String?>(null)
-        private set
-
-    // Settings: reciter.
-    var reciterId by mutableStateOf(repo.active.id)
-        private set
-    var reciterName by mutableStateOf(repo.active.name)
         private set
 
     // Settings: pause between ayahs.
@@ -244,10 +235,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.GapChoice
     }
 
-    fun openReciterChoice() {
-        screen = Screen.ReciterChoice
-    }
-
     fun openDownloads() {
         screen = Screen.Downloads
     }
@@ -259,7 +246,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun navigateBack() {
         when (screen) {
             Screen.Player -> leavePlayer()
-            Screen.GapChoice, Screen.ReciterChoice, Screen.Downloads -> screen = Screen.Settings
+            Screen.GapChoice, Screen.Downloads -> screen = Screen.Settings
             Screen.Settings, Screen.Saved, Screen.Done, Screen.Sections -> screen = Screen.Home
             Screen.AyahList, is Screen.BucketList -> screen = Screen.Sections
             Screen.Home -> Unit
@@ -287,32 +274,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt(PREF_GAP_MODE, mode).apply()
     }
 
-    // Switch the reciter: stop playback, drop the current source and reload
-    // the downloads of the new reciter.
-    fun selectReciter(id: String) {
-        if (id == repo.active.id) return
-        finishPreview(resume = false)
-        downloadAllJob?.cancel()
-        downloadAllJob = null
-        downloadJobs.values.forEach { it.cancel() }
-        downloadJobs.clear()
-        stopInternal()
-        clearSource()
-        repo.select(id)
-        reciterId = repo.active.id
-        reciterName = repo.active.name
-        prefs.edit().putString(PREF_RECITER, reciterId).apply()
-        refreshDownloads()
-    }
-
     // ---------- Downloads ----------
 
-    // The murattal keeps the old file name so old downloads still work.
-    private fun audioFile(surah: Int): File {
-        val id = repo.active.id
-        val name = if (id == MURATTAL_ID) "surah_$surah.mp3" else "surah_${surah}_$id.mp3"
-        return File(audioDir, name)
-    }
+    private fun audioFile(surah: Int): File =
+        File(audioDir, "surah_${surah}_${repo.active.id}.mp3")
 
     private fun partFile(surah: Int): File =
         File(audioDir, audioFile(surah).name.removeSuffix(".mp3") + ".part")
