@@ -767,6 +767,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loadAyah(index, play = true)
     }
 
+    // Play the whole surah again at once from its first piece.
+    fun repeatSurahFromStart() {
+        if (ayahs.isEmpty()) return
+        restartSource()
+    }
+
     fun toggleRepeatSurah() {
         repeatSurah = !repeatSurah
     }
