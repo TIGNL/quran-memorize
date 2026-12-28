@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -1388,7 +1390,23 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 .padding(Pad)
                 .clip(RoundedCornerShape(Radius))
                 .background(CardWhite)
-                .padding(Pad),
+                .padding(Pad)
+                .pointerInput(vm) {
+                    // Right swipe shows the previous piece, left swipe the next one.
+                    val threshold = 48.dp.toPx()
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = {
+                            if (total > threshold) vm.goPrev()
+                            else if (total < -threshold) vm.goNext()
+                            total = 0f
+                        },
+                        onDragCancel = { total = 0f },
+                    ) { _, dragAmount ->
+                        total += dragAmount
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             val ayah = vm.currentAyah()
