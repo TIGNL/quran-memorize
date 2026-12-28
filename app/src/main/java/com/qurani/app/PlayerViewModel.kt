@@ -263,6 +263,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Done
     }
 
+    fun goHome() {
+        screen = Screen.Home
+    }
+
     fun navigateBack() {
         when (screen) {
             Screen.Player -> leavePlayer()
