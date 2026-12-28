@@ -11,6 +11,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -255,16 +255,17 @@ private fun SectionLabel(text: String) {
     )
 }
 
-// Gap between segments of a bar; shows the page background.
+// Gap between segments of a bar; shows the page background and reaches the bar edges.
 @Composable
 private fun BarDivider() {
     Box(Modifier.width(Divider).fillMaxHeight().background(Cream))
 }
 
-// Gap between a button and anything next to it in a row; shows the page background.
+// Gap between a button and anything next to it in a row; shows the page background
+// and reaches the top and bottom edges of the slot.
 @Composable
 private fun ButtonDivider() {
-    Box(Modifier.width(Divider).height(ButtonSize).background(Cream))
+    Box(Modifier.width(Divider).fillMaxHeight().background(Cream))
 }
 
 // Gap between rows inside a card; shows the page background.
@@ -281,7 +282,7 @@ private fun TopBar(
     rightSlot: (@Composable () -> Unit)? = null,
     leftSlot: (@Composable () -> Unit)? = null,
 ) {
-    Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, top = BlockGap)) {
+    Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, top = Pad)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -410,7 +411,7 @@ private fun HomeScreen(vm: PlayerViewModel) {
         )
         Column(
             modifier = Modifier.fillMaxSize().padding(Pad),
-            verticalArrangement = Arrangement.spacedBy(BlockGap),
+            verticalArrangement = Arrangement.spacedBy(Pad),
         ) {
             Text(
                 text = "قرآنِي",
@@ -445,7 +446,7 @@ private fun SectionsScreen(vm: PlayerViewModel) {
         TopBar(title = "القرآن الكريم", onBack = vm::navigateBack)
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Pad),
-            verticalArrangement = Arrangement.spacedBy(BlockGap),
+            verticalArrangement = Arrangement.spacedBy(Pad),
         ) {
             BigButton(
                 text = "آيات",
@@ -488,28 +489,32 @@ private fun BucketScreen(vm: PlayerViewModel, bucket: Bucket) {
         if (items.isEmpty()) {
             EmptyListText("لا توجد عناصر")
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(Pad)
-                    .clip(RoundedCornerShape(Radius))
-                    .background(CardWhite),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(Pad),
+                verticalArrangement = Arrangement.spacedBy(Pad),
             ) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(items, key = { _, surah -> surah.surah }) { index, surah ->
-                        val key = "s:${surah.surah}"
-                        ListRow(
-                            title = surah.name,
-                            subtitle = ayahCountText(surah),
-                            previewing = vm.previewingKey == key,
-                            saved = vm.isSaved(key),
-                            done = false,
-                            onOpen = { vm.openSurah(surah) },
-                            onPreview = { vm.togglePreviewSurah(surah) },
-                            onSave = { vm.toggleSaved(key) },
-                            onDone = { pendingDone = key },
-                        )
-                        if (index < items.lastIndex) RowDivider()
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radius))
+                            .background(CardWhite),
+                    ) {
+                        items.forEachIndexed { index, surah ->
+                            val key = "s:${surah.surah}"
+                            ListRow(
+                                title = surah.name,
+                                subtitle = ayahCountText(surah),
+                                previewing = vm.previewingKey == key,
+                                saved = vm.isSaved(key),
+                                done = false,
+                                onOpen = { vm.openSurah(surah) },
+                                onPreview = { vm.togglePreviewSurah(surah) },
+                                onSave = { vm.toggleSaved(key) },
+                                onDone = { pendingDone = key },
+                            )
+                            if (index < items.lastIndex) RowDivider()
+                        }
                     }
                 }
             }
@@ -537,28 +542,32 @@ private fun AyahListScreen(vm: PlayerViewModel) {
         if (items.isEmpty()) {
             EmptyListText("لا توجد عناصر")
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(Pad)
-                    .clip(RoundedCornerShape(Radius))
-                    .background(CardWhite),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(Pad),
+                verticalArrangement = Arrangement.spacedBy(Pad),
             ) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
-                        val key = "a:${item.id}"
-                        ListRow(
-                            title = item.title,
-                            subtitle = item.subtitle,
-                            previewing = vm.previewingKey == key,
-                            saved = vm.isSaved(key),
-                            done = false,
-                            onOpen = { vm.openAyahItem(item) },
-                            onPreview = { vm.togglePreviewAyahItem(item) },
-                            onSave = { vm.toggleSaved(key) },
-                            onDone = { pendingDone = key },
-                        )
-                        if (index < items.lastIndex) RowDivider()
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radius))
+                            .background(CardWhite),
+                    ) {
+                        items.forEachIndexed { index, entry ->
+                            val key = "a:${entry.id}"
+                            ListRow(
+                                title = entry.title,
+                                subtitle = entry.subtitle,
+                                previewing = vm.previewingKey == key,
+                                saved = vm.isSaved(key),
+                                done = false,
+                                onOpen = { vm.openAyahItem(entry) },
+                                onPreview = { vm.togglePreviewAyahItem(entry) },
+                                onSave = { vm.toggleSaved(key) },
+                                onDone = { pendingDone = key },
+                            )
+                            if (index < items.lastIndex) RowDivider()
+                        }
                     }
                 }
             }
@@ -651,44 +660,48 @@ private fun KeyList(
     pendingAdd: ((String) -> Unit)?,
     pendingRestore: (String) -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(Pad)
-            .clip(RoundedCornerShape(Radius))
-            .background(CardWhite),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(Pad),
+        verticalArrangement = Arrangement.spacedBy(Pad),
     ) {
-        LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(keys, key = { _, key -> key }) { index, key ->
-                val surah = vm.repo.surahForKey(key)
-                val item = vm.repo.itemForKey(key)
-                val done = vm.isDone(key)
-                if (surah != null) {
-                    ListRow(
-                        title = surah.name,
-                        subtitle = ayahCountText(surah),
-                        previewing = vm.previewingKey == key,
-                        saved = vm.isSaved(key),
-                        done = done,
-                        onOpen = { vm.openSurah(surah) },
-                        onPreview = { vm.togglePreviewSurah(surah) },
-                        onSave = { vm.toggleSaved(key) },
-                        onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
-                    )
-                } else if (item != null) {
-                    ListRow(
-                        title = item.title,
-                        subtitle = item.subtitle,
-                        previewing = vm.previewingKey == key,
-                        saved = vm.isSaved(key),
-                        done = done,
-                        onOpen = { vm.openAyahItem(item) },
-                        onPreview = { vm.togglePreviewAyahItem(item) },
-                        onSave = { vm.toggleSaved(key) },
-                        onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
-                    )
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius))
+                    .background(CardWhite),
+            ) {
+                keys.forEachIndexed { index, key ->
+                    val surah = vm.repo.surahForKey(key)
+                    val entry = vm.repo.itemForKey(key)
+                    val done = vm.isDone(key)
+                    if (surah != null) {
+                        ListRow(
+                            title = surah.name,
+                            subtitle = ayahCountText(surah),
+                            previewing = vm.previewingKey == key,
+                            saved = vm.isSaved(key),
+                            done = done,
+                            onOpen = { vm.openSurah(surah) },
+                            onPreview = { vm.togglePreviewSurah(surah) },
+                            onSave = { vm.toggleSaved(key) },
+                            onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
+                        )
+                    } else if (entry != null) {
+                        ListRow(
+                            title = entry.title,
+                            subtitle = entry.subtitle,
+                            previewing = vm.previewingKey == key,
+                            saved = vm.isSaved(key),
+                            done = done,
+                            onOpen = { vm.openAyahItem(entry) },
+                            onPreview = { vm.togglePreviewAyahItem(entry) },
+                            onSave = { vm.toggleSaved(key) },
+                            onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
+                        )
+                    }
+                    if (index < keys.lastIndex) RowDivider()
                 }
-                if (index < keys.lastIndex) RowDivider()
             }
         }
     }
@@ -709,11 +722,11 @@ private fun ListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = Pad, vertical = Pad),
+            .height(IntrinsicSize.Min)
+            .clickable(onClick = onOpen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(Pad)) {
             Text(
                 text = title,
                 fontSize = 20.sp,
@@ -727,17 +740,23 @@ private fun ListRow(
         }
         ButtonDivider()
         // RTL: save sits to the right of the done button, next to it.
-        SaveIconButton(saved = saved, onClick = onSave)
+        Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            SaveIconButton(saved = saved, onClick = onSave)
+        }
         ButtonDivider()
-        DoneIconButton(done = done, onClick = onDone)
+        Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            DoneIconButton(done = done, onClick = onDone)
+        }
         ButtonDivider()
-        CircleButton(
-            icon = if (previewing) R.drawable.ic_pause else R.drawable.ic_play,
-            contentDescription = "تعريف",
-            onClick = onPreview,
-            background = GreenMain,
-            tint = Color.White,
-        )
+        Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            CircleButton(
+                icon = if (previewing) R.drawable.ic_pause else R.drawable.ic_play,
+                contentDescription = "تعريف",
+                onClick = onPreview,
+                background = GreenMain,
+                tint = Color.White,
+            )
+        }
     }
 }
 
@@ -1137,14 +1156,19 @@ private fun DownloadsActionButton(
 private fun DownloadsScreen(vm: PlayerViewModel) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "التنزيلات", onBack = vm::navigateBack)
-        Column(Modifier.fillMaxSize().padding(Pad)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(Pad),
+            verticalArrangement = Arrangement.spacedBy(Pad),
+        ) {
             Text(
                 text = "القارئ: ${vm.repo.active.name}",
                 fontSize = 14.sp,
                 color = Muted,
                 modifier = Modifier.padding(start = 8.dp),
             )
-            Spacer(Modifier.height(BlockGap))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1170,7 +1194,6 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
                 )
             }
             if (vm.totalDownloadedBytes > 0L) {
-                Spacer(Modifier.height(BlockGap))
                 Text(
                     text = "المحمّل: ${formatBytes(vm.totalDownloadedBytes)}",
                     fontSize = 14.sp,
@@ -1178,24 +1201,21 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            Spacer(Modifier.height(BlockGap))
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius))
                     .background(CardWhite),
             ) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(vm.repo.surahs, key = { _, surah -> surah.surah }) { index, surah ->
-                        val state = vm.downloads[surah.surah] ?: DownloadState()
-                        DownloadRow(
-                            name = surah.name,
-                            state = state,
-                            onDownload = { vm.downloadSurah(surah.surah) },
-                            onDelete = { vm.deleteSurah(surah.surah) },
-                        )
-                        if (index < vm.repo.surahs.lastIndex) RowDivider()
-                    }
+                vm.repo.surahs.forEachIndexed { index, surah ->
+                    val state = vm.downloads[surah.surah] ?: DownloadState()
+                    DownloadRow(
+                        name = surah.name,
+                        state = state,
+                        onDownload = { vm.downloadSurah(surah.surah) },
+                        onDelete = { vm.deleteSurah(surah.surah) },
+                    )
+                    if (index < vm.repo.surahs.lastIndex) RowDivider()
                 }
             }
         }
@@ -1212,10 +1232,10 @@ private fun DownloadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Pad, vertical = Pad),
+            .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(Pad)) {
             Text(
                 text = name,
                 fontSize = 20.sp,
@@ -1234,40 +1254,42 @@ private fun DownloadRow(
             Text(status, fontSize = 14.sp, color = if (state.failed) Danger else Muted)
         }
         ButtonDivider()
-        when {
-            state.downloading -> {
-                Box(
-                    modifier = Modifier
-                        .size(ButtonSize)
-                        .clip(CircleShape)
-                        .background(GreenMain),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = toArabic(state.progress.coerceIn(0, 100)),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+        Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            when {
+                state.downloading -> {
+                    Box(
+                        modifier = Modifier
+                            .size(ButtonSize)
+                            .clip(CircleShape)
+                            .background(GreenMain),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = toArabic(state.progress.coerceIn(0, 100)),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                state.downloaded -> {
+                    CircleButton(
+                        icon = R.drawable.ic_delete,
+                        contentDescription = "حذف التنزيل",
+                        onClick = onDelete,
+                        background = PrimarySoft,
+                        tint = Danger,
                     )
                 }
-            }
-            state.downloaded -> {
-                CircleButton(
-                    icon = R.drawable.ic_delete,
-                    contentDescription = "حذف التنزيل",
-                    onClick = onDelete,
-                    background = PrimarySoft,
-                    tint = Danger,
-                )
-            }
-            else -> {
-                CircleButton(
-                    icon = R.drawable.ic_download,
-                    contentDescription = "تنزيل السورة",
-                    onClick = onDownload,
-                    background = GreenMain,
-                    tint = Color.White,
-                )
+                else -> {
+                    CircleButton(
+                        icon = R.drawable.ic_download,
+                        contentDescription = "تنزيل السورة",
+                        onClick = onDownload,
+                        background = GreenMain,
+                        tint = Color.White,
+                    )
+                }
             }
         }
     }
@@ -1286,7 +1308,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     Column(Modifier.fillMaxSize().background(Cream)) {
         // No title here: the pill bar holds five equal segments: speed,
         // read-along, save, repeat-source and back.
-        Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, top = BlockGap)) {
+        Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, top = Pad)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1329,7 +1351,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = Pad, vertical = BlockGap)
+                .padding(Pad)
                 .clip(RoundedCornerShape(Radius))
                 .background(CardWhite)
                 .padding(Pad),
@@ -1349,7 +1371,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             }
         }
 
-        Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, bottom = BlockGap)) {
+        Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, bottom = Pad)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
