@@ -7,10 +7,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -34,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,20 +52,26 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.math.abs
 
 // ---------- Palette (light and dark, green and gold identity) ----------
 
@@ -1383,43 +1390,92 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             }
         }
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(Pad)
                 .clip(RoundedCornerShape(Radius))
                 .background(CardWhite)
-                .padding(Pad)
                 .pointerInput(vm) {
-                    // Right swipe shows the previous piece, left swipe the next one.
+                    val touchSlop = viewConfiguration.touchSlop
                     val threshold = 48.dp.toPx()
-                    var total = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = {
-                            if (total > threshold) vm.goPrev()
-                            else if (total < -threshold) vm.goNext()
-                            total = 0f
-                        },
-                        onDragCancel = { total = 0f },
-                    ) { _, dragAmount ->
-                        total += dragAmount
+                    val longPressMs = 250L
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // 0 = long press, 1 = tap, 2 = drag.
+                        var outcome = 0
+                        var endX = down.position.x
+                        var endY = down.position.y
+                        withTimeoutOrNull(longPressMs) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    outcome = 1
+                                    break
+                                }
+                                endX = change.position.x
+                                endY = change.position.y
+                                if (abs(endX - down.position.x) > touchSlop ||
+                                    abs(endY - down.position.y) > touchSlop
+                                ) {
+                                    outcome = 2
+                                    break
+                                }
+                            }
+                        }
+                        if (outcome == 0) {
+                            // Long press: temporary 0.75 speed while the finger stays down.
+                            vm.beginHoldSpeed()
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) break
+                                    endX = change.position.x
+                                    endY = change.position.y
+                                }
+                            } finally {
+                                vm.endHoldSpeed()
+                            }
+                        } else if (outcome == 1) {
+                            vm.togglePlay()
+                        } else {
+                            // Finish the drag, then use its direction at release.
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) break
+                                endX = change.position.x
+                                endY = change.position.y
+                            }
+                            val dx = endX - down.position.x
+                            val dy = endY - down.position.y
+                            if (abs(dx) >= abs(dy)) {
+                                // Right swipe shows the next piece, left swipe the previous one.
+                                if (dx > threshold) vm.goNext()
+                                else if (dx < -threshold) vm.goPrev()
+                            } else {
+                                // Up swipe opens the next surah/item, down swipe the previous one.
+                                if (dy < -threshold) vm.goNextSource()
+                                else if (dy > threshold) vm.goPrevSource()
+                            }
+                        }
                     }
-                },
+                }
+                .padding(Pad),
             contentAlignment = Alignment.Center,
         ) {
             val ayah = vm.currentAyah()
-            val scroll = rememberScrollState()
-            LaunchedEffect(vm.index, vm.ayahs) { scroll.scrollTo(0) }
             if (ayah != null) {
-                val size = when {
-                    ayah.text.length <= 60 -> 34.sp
-                    ayah.text.length <= 160 -> 29.sp
-                    ayah.text.length <= 420 -> 24.sp
-                    else -> 19.sp
+                val measurer = rememberTextMeasurer()
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val size = remember(ayah.text, width, height) {
+                    fitTextSize(measurer, ayah.text, width, height)
                 }
-                AyahText(vm, ayah, size, Modifier.fillMaxWidth().verticalScroll(scroll))
+                AyahText(vm, ayah, size, Modifier.fillMaxWidth())
             }
         }
 
@@ -1503,6 +1559,31 @@ private fun RepeatLetterButton(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+// Largest font size (up to 34sp) that shows the whole text inside the box
+// without clipping it.
+private fun fitTextSize(
+    measurer: TextMeasurer,
+    text: String,
+    maxWidth: Int,
+    maxHeight: Int,
+): TextUnit {
+    if (maxWidth <= 0 || maxHeight <= 0) return 12.sp
+    for (size in 34 downTo 12) {
+        val result = measurer.measure(
+            text = text,
+            style = TextStyle(
+                fontFamily = AmiriQuran,
+                fontSize = size.sp,
+                lineHeight = (size * 1.9f).sp,
+                textAlign = TextAlign.Center,
+            ),
+            constraints = Constraints(maxWidth = maxWidth),
+        )
+        if (result.size.width <= maxWidth && result.size.height <= maxHeight) return size.sp
+    }
+    return 12.sp
 }
 
 // One ayah of King Fahd words with the word being recited highlighted.
