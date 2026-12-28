@@ -278,6 +278,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun leavePlayer() {
+        endHoldSpeed()
         finishPreview(resume = false)
         if (readAlong) {
             stopInternal()
@@ -765,6 +766,53 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loadAyah(index - 1, play = active)
     }
 
+    // Open the next/previous surah or Ayah item from inside the player, from
+    // its saved position, without changing the back target.
+    fun goNextSource() = stepSource(1)
+
+    fun goPrevSource() = stepSource(-1)
+
+    private fun stepSource(step: Int) {
+        val active = isPlaying || inGap
+        val surahNumber = currentSurah
+        if (surahNumber != null) {
+            val list = repo.surahs
+            val i = list.indexOfFirst { it.surah == surahNumber }
+            if (i < 0) return
+            val s = list.getOrNull(i + step) ?: return
+            openSurahInPlayer(s, active)
+        } else {
+            val id = currentItemId ?: return
+            val list = repo.ayahItems
+            val i = list.indexOfFirst { it.id == id }
+            if (i < 0) return
+            val item = list.getOrNull(i + step) ?: return
+            openAyahItemInPlayer(item, active)
+        }
+    }
+
+    private fun openSurahInPlayer(s: Surah, play: Boolean) {
+        finishPreview(resume = false)
+        currentSurah = s.surah
+        currentSurahAudio = s.audio
+        currentItemId = null
+        sourceTitle = s.name
+        ayahs = s.ayahs
+        val saved = prefs.getInt(posKey(s.surah), 0).coerceIn(0, s.ayahs.lastIndex)
+        val start = if (saved == 0 && basmalaForCurrent() != null) -1 else saved
+        loadAyah(start, play = play)
+    }
+
+    private fun openAyahItemInPlayer(item: AyahItem, play: Boolean) {
+        finishPreview(resume = false)
+        currentSurah = null
+        currentSurahAudio = null
+        currentItemId = item.id
+        sourceTitle = item.title
+        ayahs = item.ayahs
+        loadAyah(0, play = play)
+    }
+
     // Play the current piece again from its beginning.
     fun repeatCurrentAyah() {
         if (unitAt(index) == null) return
@@ -782,8 +830,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSpeed() {
-        speed = if (speed > 0.99f) 0.75f else 1f
-        player.setPlaybackParameters(PlaybackParameters(speed))
+        speedBeforeHold = null
+        applySpeed(if (speed > 0.99f) 0.75f else 1f)
+    }
+
+    private var speedBeforeHold: Float? = null
+
+    private fun applySpeed(value: Float) {
+        speed = value
+        player.setPlaybackParameters(PlaybackParameters(value))
+    }
+
+    // Temporary 0.75 speed while the finger stays down; the speed from before
+    // the hold comes back on release.
+    fun beginHoldSpeed() {
+        if (speedBeforeHold != null) return
+        speedBeforeHold = speed
+        applySpeed(0.75f)
+    }
+
+    fun endHoldSpeed() {
+        val previous = speedBeforeHold ?: return
+        speedBeforeHold = null
+        applySpeed(previous)
     }
 
     fun toggleReadAlong() {
