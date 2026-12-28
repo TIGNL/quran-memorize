@@ -1333,14 +1333,16 @@ private fun RepeatLetterButton(
 @Composable
 private fun AyahText(vm: PlayerViewModel, ayah: Ayah, size: TextUnit, modifier: Modifier) {
     val active = vm.wordIndex
-    val text = remember(ayah.text, ayah.words.size, active) {
+    val highlight = WordHighlight
+    val ink = Ink
+    val text = remember(ayah.text, ayah.words.size, active, highlight, ink) {
         val parts = ayah.text.split(' ')
         val word = if (ayah.words.size == parts.size && active in parts.indices) active else -1
         buildAnnotatedString {
             for (i in parts.indices) {
                 if (i > 0) append(' ')
                 if (i == word) {
-                    withStyle(SpanStyle(background = WordHighlight, color = Ink)) { append(parts[i]) }
+                    withStyle(SpanStyle(background = highlight, color = ink)) { append(parts[i]) }
                 } else {
                     append(parts[i])
                 }
