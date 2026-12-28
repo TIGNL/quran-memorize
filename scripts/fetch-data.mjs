@@ -39,9 +39,9 @@ const MUALLIM_KURSI_PHRASES = [
   [27, 32], [33, 40], [41, 44], [45, 47], [48, 50],
 ];
 
-// A real stop of the reciter (a gap of 500 ms or more between two words)
+// A real stop of the reciter (a gap of 1 s or more between two words)
 // starts a new piece.
-const PAUSE_SPLIT_MS = 500;
+const PAUSE_SPLIT_MS = 1000;
 
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 function ar(n) {
