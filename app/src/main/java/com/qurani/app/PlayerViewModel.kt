@@ -35,6 +35,7 @@ sealed interface Screen {
     data object Player : Screen
     data object Settings : Screen
     data object GapChoice : Screen
+    data object DisplayMode : Screen
     data object Downloads : Screen
     data object Done : Screen
 }
@@ -49,14 +50,18 @@ data class DownloadState(
 }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
-    private companion object {
-        const val NETWORK_ERROR = "تحقق من الإنترنت"
+    companion object {
+        const val THEME_SYSTEM = 0
+        const val THEME_LIGHT = 1
+        const val THEME_DARK = 2
+        private const val NETWORK_ERROR = "تحقق من الإنترنت"
         const val FADE_MS = 2000L
         const val PREVIEW_PIECES = 2
         const val PREF_SAVED = "saved"
         const val PREF_DONE = "done"
         const val PREF_GAP_ENABLED = "gap_enabled"
         const val PREF_GAP_MODE = "gap_mode"
+        private const val PREF_THEME = "theme_mode"
         const val GAP_AYAH = 0
         const val GAP_QUARTER = 1
         const val GAP_HALF = 2
@@ -106,6 +111,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var gapMode by mutableStateOf(prefs.getInt(PREF_GAP_MODE, GAP_AYAH))
         private set
+
+    // Settings: display mode (follow system, white, dark).
+    var themeMode by mutableStateOf(prefs.getInt(PREF_THEME, THEME_SYSTEM))
+        private set
+
+    val themeSummary: String
+        get() = when (themeMode) {
+            THEME_LIGHT -> "أبيض"
+            THEME_DARK -> "داكن"
+            else -> "حسب النظام"
+        }
 
     val gapSummary: String
         get() = when {
@@ -235,6 +251,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.GapChoice
     }
 
+    fun openDisplayMode() {
+        screen = Screen.DisplayMode
+    }
+
     fun openDownloads() {
         screen = Screen.Downloads
     }
@@ -246,7 +266,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun navigateBack() {
         when (screen) {
             Screen.Player -> leavePlayer()
-            Screen.GapChoice, Screen.Downloads -> screen = Screen.Settings
+            Screen.GapChoice, Screen.DisplayMode, Screen.Downloads -> screen = Screen.Settings
             Screen.Settings, Screen.Saved, Screen.Done, Screen.Sections -> screen = Screen.Home
             Screen.AyahList, is Screen.BucketList -> screen = Screen.Sections
             Screen.Home -> Unit
@@ -272,6 +292,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun updateGapMode(mode: Int) {
         gapMode = mode
         prefs.edit().putInt(PREF_GAP_MODE, mode).apply()
+    }
+
+    fun updateThemeMode(mode: Int) {
+        themeMode = mode
+        prefs.edit().putInt(PREF_THEME, mode).apply()
     }
 
     // ---------- Downloads ----------
