@@ -1,10 +1,13 @@
 package com.qurani.app
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,33 +18,34 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -57,24 +61,92 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import java.util.Locale
 
-private val Cream = Color(0xFFF7F3E8)
-private val CardWhite = Color(0xFFFFFFFF)
-private val GreenDark = Color(0xFF12401A)
-private val GreenMain = Color(0xFF1B5E20)
-private val GreenSpeed = Color(0xFF2E7D32)
-private val Gold = Color(0xFFC9A227)
-private val Orange = Color(0xFFF57C00)
-private val Muted = Color(0xFF6B6B6B)
-private val Ink = Color(0xFF1A1A1A)
-private val WordHighlight = Color(0x66F5B942)
+// ---------- Palette (light and dark, green and gold identity) ----------
+
+private data class QColors(
+    val bg: Color,
+    val card: Color,
+    val primary: Color,
+    val primaryText: Color,
+    val primarySoft: Color,
+    val accent: Color,
+    val orange: Color,
+    val speed: Color,
+    val muted: Color,
+    val ink: Color,
+    val highlight: Color,
+    val danger: Color,
+)
+
+private val LightColors = QColors(
+    bg = Color(0xFFF7F3E8),
+    card = Color(0xFFFFFFFF),
+    primary = Color(0xFF1B5E20),
+    primaryText = Color(0xFF1B5E20),
+    primarySoft = Color(0x141B5E20),
+    accent = Color(0xFFC9A227),
+    orange = Color(0xFFF57C00),
+    speed = Color(0xFF2E7D32),
+    muted = Color(0xFF6B6B6B),
+    ink = Color(0xFF1A1A1A),
+    highlight = Color(0x66F5B942),
+    danger = Color(0xFFB3261E),
+)
+
+private val DarkColors = QColors(
+    bg = Color(0xFF0E130F),
+    card = Color(0xFF1C241E),
+    primary = Color(0xFF2E7D32),
+    primaryText = Color(0xFF8FD49A),
+    primarySoft = Color(0x338FD49A),
+    accent = Color(0xFFD4B24A),
+    orange = Color(0xFFEF8A2E),
+    speed = Color(0xFF388E3C),
+    muted = Color(0xFF9AA39B),
+    ink = Color(0xFFE8ECE6),
+    highlight = Color(0x66C9A227),
+    danger = Color(0xFFF2B8B5),
+)
+
+private val LocalQColors = staticCompositionLocalOf { LightColors }
+
+private val Cream: Color @Composable get() = LocalQColors.current.bg
+private val CardWhite: Color @Composable get() = LocalQColors.current.card
+private val GreenMain: Color @Composable get() = LocalQColors.current.primary
+private val PrimaryText: Color @Composable get() = LocalQColors.current.primaryText
+private val PrimarySoft: Color @Composable get() = LocalQColors.current.primarySoft
+private val Gold: Color @Composable get() = LocalQColors.current.accent
+private val Orange: Color @Composable get() = LocalQColors.current.orange
+private val GreenSpeed: Color @Composable get() = LocalQColors.current.speed
+private val Muted: Color @Composable get() = LocalQColors.current.muted
+private val Ink: Color @Composable get() = LocalQColors.current.ink
+private val WordHighlight: Color @Composable get() = LocalQColors.current.highlight
+private val Danger: Color @Composable get() = LocalQColors.current.danger
 
 private val AmiriQuran = FontFamily(Font(R.font.amiri_quran))
 
 @Composable
 fun QuraniApp(vm: PlayerViewModel) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    val dark = isSystemInDarkTheme()
+    val colors = if (dark) DarkColors else LightColors
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+            window.statusBarColor = colors.bg.toArgb()
+            window.navigationBarColor = colors.bg.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+    CompositionLocalProvider(
+        LocalQColors provides colors,
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+    ) {
         Box(Modifier.fillMaxSize().background(Cream)) {
             when (val s = vm.screen) {
                 Screen.Home -> HomeScreen(vm)
@@ -97,26 +169,87 @@ fun QuraniApp(vm: PlayerViewModel) {
 // ---------- Shared pieces ----------
 
 @Composable
-private fun BigButton(text: String, subtitle: String?, onClick: () -> Unit) {
+private fun BigButton(
+    text: String,
+    subtitle: String?,
+    @DrawableRes icon: Int,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(112.dp)
+            .height(76.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(GreenMain)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .background(if (primary) GreenMain else CardWhite)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            if (subtitle != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(subtitle, color = Color(0xCCFFFFFF), fontSize = 18.sp)
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (primary) Color(0x33FFFFFF) else PrimarySoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    tint = if (primary) Color.White else PrimaryText,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = text,
+                    color = if (primary) Color.White else Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        color = if (primary) Color(0xCCFFFFFF) else Muted,
+                        fontSize = 15.sp,
+                    )
+                }
             }
         }
     }
 }
 
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        color = PrimaryText,
+        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+    )
+}
+
+// Thin gap between segments of the top bar; shows the page background.
+@Composable
+private fun BarDivider() {
+    Box(Modifier.width(2.dp).fillMaxHeight().background(Cream))
+}
+
+// Thin gap between rows inside a grouped card; shows the page background.
+@Composable
+private fun RowDivider() {
+    Box(Modifier.fillMaxWidth().height(2.dp).background(Cream))
+}
+
+// A rounded pill bar with separate segments for the slots and the title.
 @Composable
 private fun TopBar(
     title: String,
@@ -124,26 +257,43 @@ private fun TopBar(
     rightSlot: (@Composable () -> Unit)? = null,
     leftSlot: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(68.dp).background(GreenDark),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // RTL: the first box is on the right side of the bar.
-        Box(Modifier.weight(0.2f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            if (rightSlot != null) rightSlot()
-        }
-        Box(Modifier.weight(0.6f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(Modifier.weight(0.2f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            if (leftSlot != null) leftSlot() else if (onBack != null) IconTapButton(R.drawable.ic_back, "رجوع", onBack)
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(CardWhite),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // RTL: the first box is on the right side of the bar.
+            if (rightSlot != null) {
+                Box(Modifier.width(64.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    rightSlot()
+                }
+                BarDivider()
+            }
+            Box(
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = title,
+                    color = Ink,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (leftSlot != null || onBack != null) {
+                BarDivider()
+                Box(Modifier.width(64.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (leftSlot != null) leftSlot() else if (onBack != null) {
+                        IconTapButton(R.drawable.ic_back, "رجوع", onBack)
+                    }
+                }
+            }
         }
     }
 }
@@ -154,11 +304,12 @@ private fun IconTapButton(
     contentDescription: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    iconSize: Int = 34,
+    iconSize: Int = 24,
+    tint: Color = Ink,
 ) {
     Box(
         modifier = Modifier
-            .size(60.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -166,8 +317,8 @@ private fun IconTapButton(
         Icon(
             painter = painterResource(icon),
             contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(iconSize.dp).alpha(if (enabled) 1f else 0.28f),
+            tint = tint.copy(alpha = if (enabled) 1f else 0.28f),
+            modifier = Modifier.size(iconSize.dp),
         )
     }
 }
@@ -176,17 +327,17 @@ private fun IconTapButton(
 private fun SaveIconButton(saved: Boolean, onDark: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(54.dp)
+            .size(44.dp)
             .clip(CircleShape)
-            .background(if (onDark) Color(0x26FFFFFF) else Color(0x141B5E20))
+            .background(if (onDark) Color(0x26FFFFFF) else PrimarySoft)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(if (saved) R.drawable.ic_bookmark_remove else R.drawable.ic_bookmark),
             contentDescription = if (saved) "إزالة من المحفوظات" else "حفظ",
-            tint = if (onDark) Color.White else GreenMain,
-            modifier = Modifier.size(30.dp),
+            tint = if (onDark) Color.White else PrimaryText,
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -223,10 +374,29 @@ private fun HomeScreen(vm: PlayerViewModel) {
         )
         Column(
             modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BigButton(text = "المحفوظات", subtitle = null, onClick = vm::openSaved)
-            BigButton(text = "القرآن الكريم", subtitle = null, onClick = vm::openSections)
+            Text(
+                text = "قرآنِي",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = Ink,
+                modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
+            )
+            BigButton(
+                text = "المحفوظات",
+                subtitle = null,
+                icon = R.drawable.ic_bookmark,
+                primary = false,
+                onClick = vm::openSaved,
+            )
+            BigButton(
+                text = "القرآن الكريم",
+                subtitle = null,
+                icon = R.drawable.ic_book,
+                primary = true,
+                onClick = vm::openSections,
+            )
         }
     }
 }
@@ -238,12 +408,24 @@ private fun SectionsScreen(vm: PlayerViewModel) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "القرآن الكريم", onBack = vm::navigateBack)
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BigButton(text = "آيات", subtitle = "آية الكرسي", onClick = vm::openAyahList)
+            BigButton(
+                text = "آيات",
+                subtitle = "آية الكرسي",
+                icon = R.drawable.ic_book,
+                primary = false,
+                onClick = vm::openAyahList,
+            )
             Bucket.ALL.forEach { bucket ->
-                BigButton(text = bucket.title, subtitle = null, onClick = { vm.openBucket(bucket) })
+                BigButton(
+                    text = bucket.title,
+                    subtitle = null,
+                    icon = R.drawable.ic_book,
+                    primary = false,
+                    onClick = { vm.openBucket(bucket) },
+                )
             }
         }
     }
@@ -264,26 +446,36 @@ private fun doneConfirmDescription(key: String): String {
 @Composable
 private fun BucketScreen(vm: PlayerViewModel, bucket: Bucket) {
     var pendingDone by remember { mutableStateOf<String?>(null) }
+    val items = vm.repo.surahsIn(bucket).filter { !vm.isDone("s:${it.surah}") }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = bucket.title, onBack = vm::navigateBack)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(vm.repo.surahsIn(bucket).filter { !vm.isDone("s:${it.surah}") }, key = { it.surah }) { surah ->
-                val key = "s:${surah.surah}"
-                ListRow(
-                    title = surah.name,
-                    subtitle = ayahCountText(surah),
-                    previewing = vm.previewingKey == key,
-                    saved = vm.isSaved(key),
-                    done = false,
-                    onOpen = { vm.openSurah(surah) },
-                    onPreview = { vm.togglePreviewSurah(surah) },
-                    onSave = { vm.toggleSaved(key) },
-                    onDone = { pendingDone = key },
-                )
+        if (items.isEmpty()) {
+            EmptyListText("لا توجد عناصر")
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(CardWhite),
+            ) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(items, key = { _, surah -> surah.surah }) { index, surah ->
+                        val key = "s:${surah.surah}"
+                        ListRow(
+                            title = surah.name,
+                            subtitle = ayahCountText(surah),
+                            previewing = vm.previewingKey == key,
+                            saved = vm.isSaved(key),
+                            done = false,
+                            onOpen = { vm.openSurah(surah) },
+                            onPreview = { vm.togglePreviewSurah(surah) },
+                            onSave = { vm.toggleSaved(key) },
+                            onDone = { pendingDone = key },
+                        )
+                        if (index < items.lastIndex) RowDivider()
+                    }
+                }
             }
         }
     }
@@ -303,26 +495,36 @@ private fun BucketScreen(vm: PlayerViewModel, bucket: Bucket) {
 @Composable
 private fun AyahListScreen(vm: PlayerViewModel) {
     var pendingDone by remember { mutableStateOf<String?>(null) }
+    val items = vm.repo.ayahItems.filter { !vm.isDone("a:${it.id}") }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "آيات", onBack = vm::navigateBack)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(vm.repo.ayahItems.filter { !vm.isDone("a:${it.id}") }, key = { it.id }) { item ->
-                val key = "a:${item.id}"
-                ListRow(
-                    title = item.title,
-                    subtitle = item.subtitle,
-                    previewing = vm.previewingKey == key,
-                    saved = vm.isSaved(key),
-                    done = false,
-                    onOpen = { vm.openAyahItem(item) },
-                    onPreview = { vm.togglePreviewAyahItem(item) },
-                    onSave = { vm.toggleSaved(key) },
-                    onDone = { pendingDone = key },
-                )
+        if (items.isEmpty()) {
+            EmptyListText("لا توجد عناصر")
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(CardWhite),
+            ) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                        val key = "a:${item.id}"
+                        ListRow(
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            previewing = vm.previewingKey == key,
+                            saved = vm.isSaved(key),
+                            done = false,
+                            onOpen = { vm.openAyahItem(item) },
+                            onPreview = { vm.togglePreviewAyahItem(item) },
+                            onSave = { vm.toggleSaved(key) },
+                            onDone = { pendingDone = key },
+                        )
+                        if (index < items.lastIndex) RowDivider()
+                    }
+                }
             }
         }
     }
@@ -413,39 +615,44 @@ private fun KeyList(
     pendingAdd: ((String) -> Unit)?,
     pendingRestore: (String) -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(CardWhite),
     ) {
-        items(keys, key = { it }) { key ->
-            val surah = vm.repo.surahForKey(key)
-            val item = vm.repo.itemForKey(key)
-            val done = vm.isDone(key)
-            if (surah != null) {
-                ListRow(
-                    title = surah.name,
-                    subtitle = ayahCountText(surah),
-                    previewing = vm.previewingKey == key,
-                    saved = vm.isSaved(key),
-                    done = done,
-                    onOpen = { vm.openSurah(surah) },
-                    onPreview = { vm.togglePreviewSurah(surah) },
-                    onSave = { vm.toggleSaved(key) },
-                    onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
-                )
-            } else if (item != null) {
-                ListRow(
-                    title = item.title,
-                    subtitle = item.subtitle,
-                    previewing = vm.previewingKey == key,
-                    saved = vm.isSaved(key),
-                    done = done,
-                    onOpen = { vm.openAyahItem(item) },
-                    onPreview = { vm.togglePreviewAyahItem(item) },
-                    onSave = { vm.toggleSaved(key) },
-                    onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
-                )
+        LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(keys, key = { _, key -> key }) { index, key ->
+                val surah = vm.repo.surahForKey(key)
+                val item = vm.repo.itemForKey(key)
+                val done = vm.isDone(key)
+                if (surah != null) {
+                    ListRow(
+                        title = surah.name,
+                        subtitle = ayahCountText(surah),
+                        previewing = vm.previewingKey == key,
+                        saved = vm.isSaved(key),
+                        done = done,
+                        onOpen = { vm.openSurah(surah) },
+                        onPreview = { vm.togglePreviewSurah(surah) },
+                        onSave = { vm.toggleSaved(key) },
+                        onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
+                    )
+                } else if (item != null) {
+                    ListRow(
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        previewing = vm.previewingKey == key,
+                        saved = vm.isSaved(key),
+                        done = done,
+                        onOpen = { vm.openAyahItem(item) },
+                        onPreview = { vm.togglePreviewAyahItem(item) },
+                        onSave = { vm.toggleSaved(key) },
+                        onDone = { if (done) pendingRestore(key) else pendingAdd?.invoke(key) },
+                    )
+                }
+                if (index < keys.lastIndex) RowDivider()
             }
         }
     }
@@ -466,33 +673,31 @@ private fun ListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(CardWhite)
+            .height(78.dp)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
             Text(
                 text = title,
-                fontSize = 26.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, fontSize = 16.sp, color = Muted)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, fontSize = 14.sp, color = Muted)
         }
         // RTL: save sits to the right of the done button, next to it.
         SaveIconButton(saved = saved, onDark = false, onClick = onSave)
         Spacer(Modifier.width(4.dp))
         DoneIconButton(done = done, onDark = false, onClick = onDone)
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(6.dp))
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(52.dp)
                 .clip(CircleShape)
                 .background(GreenMain)
                 .clickable(onClick = onPreview),
@@ -502,7 +707,7 @@ private fun ListRow(
                 painter = painterResource(if (previewing) R.drawable.ic_pause else R.drawable.ic_play),
                 contentDescription = "تعريف",
                 tint = Color.White,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(26.dp),
             )
         }
     }
@@ -512,13 +717,13 @@ private fun ListRow(
 private fun DoneIconButton(done: Boolean, onDark: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(54.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(
                 when {
                     done -> GreenMain
                     onDark -> Color(0x26FFFFFF)
-                    else -> Color(0x141B5E20)
+                    else -> PrimarySoft
                 }
             )
             .clickable(onClick = onClick),
@@ -527,8 +732,8 @@ private fun DoneIconButton(done: Boolean, onDark: Boolean, onClick: () -> Unit) 
         Icon(
             painter = painterResource(R.drawable.ic_check),
             contentDescription = if (done) "إعادة لقائمته" else "منجز",
-            tint = if (done || onDark) Color.White else GreenMain,
-            modifier = Modifier.size(30.dp),
+            tint = if (done || onDark) Color.White else PrimaryText,
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -547,7 +752,7 @@ private fun ConfirmDialog(
             Text(
                 text = title,
                 color = Ink,
-                fontSize = 21.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -558,7 +763,7 @@ private fun ConfirmDialog(
                 Text(
                     text = description,
                     color = Muted,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -579,8 +784,8 @@ private fun ConfirmDialog(
             DialogButton(
                 text = "لا",
                 icon = R.drawable.ic_close,
-                background = Color(0xFFF1EFE8),
-                tint = Color(0xFFB3261E),
+                background = PrimarySoft,
+                tint = Danger,
                 onClick = onDismiss,
             )
         },
@@ -597,7 +802,7 @@ private fun DialogButton(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(background)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -607,10 +812,10 @@ private fun DialogButton(
             painter = painterResource(icon),
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(text, color = tint, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = tint, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -620,63 +825,81 @@ private fun DialogButton(
 private fun SettingsScreen(vm: PlayerViewModel) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "الإعدادات", onBack = vm::navigateBack)
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            SectionLabel("التطبيق")
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(GreenMain)
-                    .clickable(onClick = vm::openGapChoice)
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .background(CardWhite),
             ) {
-                Text(
-                    text = "مدة التوقف بين الآيات",
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = vm.gapSummary,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 16.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(GreenMain)
-                    .clickable(onClick = vm::openDownloads)
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "التنزيلات",
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = if (vm.totalDownloadedBytes > 0L) {
-                        "المحمّل: ${formatBytes(vm.totalDownloadedBytes)}"
-                    } else {
-                        "تحميل السور للاستماع بدون إنترنت"
-                    },
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 16.sp,
-                    textAlign = TextAlign.Center,
-                )
+                Column {
+                    SettingsRow(
+                        title = "مدة التوقف بين الآيات",
+                        subtitle = vm.gapSummary,
+                        onClick = vm::openGapChoice,
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        title = "التنزيلات",
+                        subtitle = if (vm.totalDownloadedBytes > 0L) {
+                            "المحمّل: ${formatBytes(vm.totalDownloadedBytes)}"
+                        } else {
+                            "تحميل السور للاستماع بدون إنترنت"
+                        },
+                        onClick = vm::openDownloads,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = title,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Ink,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(subtitle, fontSize = 14.sp, color = Muted)
+    }
+}
+
+// Small Material 3 style toggle: 32 x 20 with a 14 dp thumb.
+@Composable
+private fun CompactToggle(checked: Boolean, onToggle: () -> Unit) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 16.dp else 2.dp,
+        label = "thumbOffset",
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 32.dp, height = 20.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (checked) GreenMain else PrimarySoft)
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color.White else Muted),
+        )
     }
 }
 
@@ -687,53 +910,53 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
             title = "مدة التوقف بين الآيات",
             onBack = vm::navigateBack,
             rightSlot = {
-                // The switch must point to the right when it is on.
+                // The thumb must move to the right when it is on.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Switch(
-                        checked = vm.gapEnabled,
-                        onCheckedChange = vm::updateGapEnabled,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = GreenMain,
-                            checkedTrackColor = Color(0xFFA5D6A7),
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = Color(0x55FFFFFF),
-                            uncheckedBorderColor = Color(0x99FFFFFF),
-                        ),
-                    )
+                    CompactToggle(checked = vm.gapEnabled, onToggle = { vm.updateGapEnabled(!vm.gapEnabled) })
                 }
             },
         )
         Column(
             modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            GapOption(
-                title = "مدة الآية فقط",
-                description = "نفس مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
-                selected = vm.gapMode == 0,
-                onClick = {
-                    vm.updateGapMode(0)
-                    vm.navigateBack()
-                },
-            )
-            GapOption(
-                title = "مدة الآية وربع مدتها",
-                description = "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
-                selected = vm.gapMode == 1,
-                onClick = {
-                    vm.updateGapMode(1)
-                    vm.navigateBack()
-                },
-            )
-            GapOption(
-                title = "مدة الآية ونصف مدتها",
-                description = "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
-                selected = vm.gapMode == 2,
-                onClick = {
-                    vm.updateGapMode(2)
-                    vm.navigateBack()
-                },
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(CardWhite),
+            ) {
+                Column {
+                    GapOption(
+                        title = "مدة الآية فقط",
+                        description = "نفس مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        selected = vm.gapMode == 0,
+                        onClick = {
+                            vm.updateGapMode(0)
+                            vm.navigateBack()
+                        },
+                    )
+                    RowDivider()
+                    GapOption(
+                        title = "مدة الآية وربع مدتها",
+                        description = "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        selected = vm.gapMode == 1,
+                        onClick = {
+                            vm.updateGapMode(1)
+                            vm.navigateBack()
+                        },
+                    )
+                    RowDivider()
+                    GapOption(
+                        title = "مدة الآية ونصف مدتها",
+                        description = "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        selected = vm.gapMode == 2,
+                        onClick = {
+                            vm.updateGapMode(2)
+                            vm.navigateBack()
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -748,9 +971,6 @@ private fun GapOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(CardWhite)
-            .then(if (selected) Modifier.border(2.dp, Gold, RoundedCornerShape(20.dp)) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -758,13 +978,13 @@ private fun GapOption(
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 26.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = Ink,
             )
             if (description.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(description, fontSize = 16.sp, color = Muted)
+                Spacer(Modifier.height(4.dp))
+                Text(description, fontSize = 14.sp, color = Muted)
             }
         }
         if (selected) {
@@ -772,8 +992,8 @@ private fun GapOption(
             Icon(
                 painter = painterResource(R.drawable.ic_check),
                 contentDescription = "مختار",
-                tint = GreenMain,
-                modifier = Modifier.size(30.dp),
+                tint = PrimaryText,
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -806,13 +1026,18 @@ private fun DownloadsActionButton(
 ) {
     Box(
         modifier = modifier
-            .height(64.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) GreenMain else Color(0xFF9E9E9E))
+            .height(56.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (enabled) GreenMain else PrimarySoft)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = text,
+            color = if (enabled) Color.White else Muted,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -823,8 +1048,9 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
                 text = "القارئ: ${vm.repo.active.name}",
-                fontSize = 17.sp,
+                fontSize = 14.sp,
                 color = Muted,
+                modifier = Modifier.padding(start = 8.dp),
             )
             Spacer(Modifier.height(10.dp))
             Row(
@@ -850,24 +1076,29 @@ private fun DownloadsScreen(vm: PlayerViewModel) {
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = "المحمّل: ${formatBytes(vm.totalDownloadedBytes)}",
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                     color = Muted,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
             Spacer(Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(CardWhite),
             ) {
-                items(vm.repo.surahs, key = { it.surah }) { surah ->
-                    val state = vm.downloads[surah.surah] ?: DownloadState()
-                    DownloadRow(
-                        name = surah.name,
-                        state = state,
-                        onDownload = { vm.downloadSurah(surah.surah) },
-                        onDelete = { vm.deleteSurah(surah.surah) },
-                    )
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 4.dp)) {
+                    itemsIndexed(vm.repo.surahs, key = { _, surah -> surah.surah }) { index, surah ->
+                        val state = vm.downloads[surah.surah] ?: DownloadState()
+                        DownloadRow(
+                            name = surah.name,
+                            state = state,
+                            onDownload = { vm.downloadSurah(surah.surah) },
+                            onDelete = { vm.deleteSurah(surah.surah) },
+                        )
+                        if (index < vm.repo.surahs.lastIndex) RowDivider()
+                    }
                 }
             }
         }
@@ -884,36 +1115,34 @@ private fun DownloadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(CardWhite)
+            .height(78.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = name,
-                fontSize = 26.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             val status = when {
                 state.downloaded -> "محمّلة · ${formatBytes(state.sizeBytes)}"
                 state.downloading -> "جارٍ التنزيل ${toArabic(state.progress.coerceIn(0, 100))}٪"
                 state.failed -> "تعذر التنزيل، اضغط لإعادة المحاولة"
                 else -> "غير محمّلة"
             }
-            Text(status, fontSize = 16.sp, color = if (state.failed) Color(0xFFB3261E) else Muted)
+            Text(status, fontSize = 14.sp, color = if (state.failed) Danger else Muted)
         }
         Spacer(Modifier.width(8.dp))
         when {
             state.downloading -> {
                 Box(
                     modifier = Modifier
-                        .size(60.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(GreenMain),
                     contentAlignment = Alignment.Center,
@@ -921,7 +1150,7 @@ private fun DownloadRow(
                     Text(
                         text = toArabic(state.progress.coerceIn(0, 100)),
                         color = Color.White,
-                        fontSize = 17.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -929,24 +1158,24 @@ private fun DownloadRow(
             state.downloaded -> {
                 Box(
                     modifier = Modifier
-                        .size(60.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFB3261E))
+                        .background(PrimarySoft)
                         .clickable(onClick = onDelete),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_delete),
                         contentDescription = "حذف التنزيل",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp),
+                        tint = Danger,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
             else -> {
                 Box(
                     modifier = Modifier
-                        .size(60.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(GreenMain)
                         .clickable(onClick = onDownload),
@@ -956,7 +1185,7 @@ private fun DownloadRow(
                         painter = painterResource(R.drawable.ic_download),
                         contentDescription = "تنزيل السورة",
                         tint = Color.White,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             }
@@ -975,26 +1204,33 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     }
 
     Column(Modifier.fillMaxSize().background(Cream)) {
-        // No title here: the bar holds the speed, read-along and save buttons,
-        // with the back button on the other side.
-        Row(
-            modifier = Modifier.fillMaxWidth().height(68.dp).background(GreenDark),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // RTL: the first row sits on the right side of the bar.
+        // No title here: the pill bar holds the speed, read-along and save
+        // buttons, with the back button in its own segment.
+        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
             Row(
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(CardWhite),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SpeedButton(vm.speed, vm::toggleSpeed)
-                ReadAlongButton(active = vm.readAlong, onClick = vm::toggleReadAlong)
-                if (vm.currentKey() != null) {
-                    SaveIconButton(saved = vm.currentSaved(), onDark = true, onClick = vm::toggleCurrentSaved)
+                // RTL: the first row sits on the right side of the bar.
+                Row(
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SpeedButton(vm.speed, vm::toggleSpeed)
+                    ReadAlongButton(active = vm.readAlong, onClick = vm::toggleReadAlong)
+                    if (vm.currentKey() != null) {
+                        SaveIconButton(saved = vm.currentSaved(), onDark = false, onClick = vm::toggleCurrentSaved)
+                    }
                 }
-            }
-            Box(Modifier.width(68.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                IconTapButton(R.drawable.ic_back, "رجوع", vm::leavePlayer)
+                BarDivider()
+                Box(Modifier.width(60.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    IconTapButton(R.drawable.ic_back, "رجوع", vm::leavePlayer)
+                }
             }
         }
 
@@ -1016,40 +1252,46 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().height(92.dp).background(GreenDark),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // RTL order: far right first.
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                RepeatLetterButton(
-                    letter = "آ",
-                    contentDescription = "تكرار الآية الحالية",
-                    active = false,
-                    onClick = vm::repeatCurrentAyah,
-                )
-            }
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                IconTapButton(R.drawable.ic_prev, "الآية السابقة", vm::goPrev, enabled = vm.canGoPrev())
-            }
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                PlayPauseButton(active = vm.isPlaying || vm.inGap, onClick = vm::togglePlay)
-            }
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                IconTapButton(
-                    R.drawable.ic_next,
-                    "الآية التالية",
-                    vm::goNext,
-                    enabled = vm.canGoNext(),
-                )
-            }
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                RepeatLetterButton(
-                    letter = "س",
-                    contentDescription = "تكرار المقطع",
-                    active = vm.repeatSurah,
-                    onClick = vm::toggleRepeatSurah,
-                )
+        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(CardWhite),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // RTL order: far right first.
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    RepeatLetterButton(
+                        letter = "آ",
+                        contentDescription = "تكرار الآية الحالية",
+                        active = false,
+                        onClick = vm::repeatCurrentAyah,
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    IconTapButton(R.drawable.ic_prev, "الآية السابقة", vm::goPrev, enabled = vm.canGoPrev())
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    PlayPauseButton(active = vm.isPlaying || vm.inGap, onClick = vm::togglePlay)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    IconTapButton(
+                        R.drawable.ic_next,
+                        "الآية التالية",
+                        vm::goNext,
+                        enabled = vm.canGoNext(),
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    RepeatLetterButton(
+                        letter = "س",
+                        contentDescription = "تكرار المقطع",
+                        active = vm.repeatSurah,
+                        onClick = vm::toggleRepeatSurah,
+                    )
+                }
             }
         }
     }
@@ -1066,22 +1308,22 @@ private fun RepeatLetterButton(
 ) {
     Box(
         modifier = Modifier
-            .size(58.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(if (active) Gold else Color(0x33FFFFFF))
+            .background(if (active) Gold else PrimarySoft)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_repeat),
             contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(40.dp),
+            tint = if (active) Color.White else Ink,
+            modifier = Modifier.size(32.dp),
         )
         Text(
             text = letter,
-            color = Color.White,
-            fontSize = 13.sp,
+            color = if (active) Color.White else Ink,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1124,13 +1366,13 @@ private fun SpeedButton(speed: Float, onClick: () -> Unit) {
             .clip(RoundedCornerShape(14.dp))
             .background(if (normal) GreenSpeed else Orange)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = if (normal) "x1" else "x0.75",
             color = Color.White,
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1140,7 +1382,7 @@ private fun SpeedButton(speed: Float, onClick: () -> Unit) {
 private fun PlayPauseButton(active: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(66.dp)
+            .size(60.dp)
             .clip(CircleShape)
             .background(Gold)
             .clickable(onClick = onClick),
@@ -1150,7 +1392,7 @@ private fun PlayPauseButton(active: Boolean, onClick: () -> Unit) {
             painter = painterResource(if (active) R.drawable.ic_pause else R.drawable.ic_play),
             contentDescription = if (active) "إيقاف" else "تشغيل",
             tint = Color.White,
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(32.dp),
         )
     }
 }
@@ -1159,17 +1401,17 @@ private fun PlayPauseButton(active: Boolean, onClick: () -> Unit) {
 private fun ReadAlongButton(active: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(58.dp)
+            .size(44.dp)
             .clip(CircleShape)
-            .background(if (active) Gold else Color(0x33FFFFFF))
+            .background(if (active) Gold else PrimarySoft)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_book),
             contentDescription = "القراءة مع المقرئ",
-            tint = Color.White,
-            modifier = Modifier.size(32.dp).alpha(if (active) 1f else 0.5f),
+            tint = if (active) Color.White else Ink,
+            modifier = Modifier.size(24.dp),
         )
     }
 }
