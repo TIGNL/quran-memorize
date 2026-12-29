@@ -239,17 +239,32 @@ private fun QSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() ->
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(Pad),
-            content = content,
-        )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius)).background(CardWhite),
+            ) {
+                SheetHandleRow()
+                RowDivider()
+                content()
+            }
+        }
     }
 }
 
+// Handle row of every sheet card: 8 above and below, a decorative 32 x 16 pill.
 @Composable
-private fun SheetCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius)).background(CardWhite),
-        content = content,
-    )
+private fun SheetHandleRow() {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(32.dp).padding(vertical = Gap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 32.dp, height = 16.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(PrimaryMid),
+        )
+    }
 }
 
 // Row of a sheet: icon in the round button, then the row text.
@@ -265,7 +280,7 @@ private fun SheetActionRow(
             .fillMaxWidth()
             .height(RowHeight)
             .clickable(onClick = onClick)
-            .padding(horizontal = Gap),
+            .padding(start = Gap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IconGap),
     ) {
@@ -290,7 +305,7 @@ private fun SheetActionRow(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(end = Pad),
         )
     }
 }
@@ -341,7 +356,7 @@ private fun ErrorRow(text: String) {
 @Composable
 private fun DescriptionSheet(text: String, onDismiss: () -> Unit) {
     QSheet(onDismiss) {
-        SheetCard { DescriptionRow(text) }
+        DescriptionRow(text)
     }
 }
 
@@ -352,7 +367,7 @@ private fun ErrorSheet(message: String, onDismiss: () -> Unit) {
         onDismiss()
     }
     QSheet(onDismiss) {
-        SheetCard { ErrorRow(message) }
+        ErrorRow(message)
     }
 }
 
@@ -375,7 +390,7 @@ private fun BigButton(
                 onClick = onClick,
                 onLongClick = description?.let { d -> { sheet = d } },
             )
-            .padding(horizontal = Gap),
+            .padding(start = Gap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IconGap),
     ) {
@@ -400,7 +415,7 @@ private fun BigButton(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(end = Pad),
         )
     }
     sheet?.let { DescriptionSheet(it) { sheet = null } }
@@ -946,27 +961,25 @@ private fun ConfirmDialog(
     onDismiss: () -> Unit,
 ) {
     QSheet(onDismiss) {
-        SheetCard {
-            TitleRow(title)
-            if (description != null) {
-                RowDivider()
-                DescriptionRow(description)
-            }
+        TitleRow(title)
+        if (description != null) {
             RowDivider()
-            SheetActionRow(
-                text = "نعم",
-                icon = R.drawable.ic_check,
-                tint = PrimaryText,
-                onClick = onConfirm,
-            )
-            RowDivider()
-            SheetActionRow(
-                text = "لا",
-                icon = R.drawable.ic_close,
-                tint = Danger,
-                onClick = onDismiss,
-            )
+            DescriptionRow(description)
         }
+        RowDivider()
+        SheetActionRow(
+            text = "نعم",
+            icon = R.drawable.ic_check,
+            tint = PrimaryText,
+            onClick = onConfirm,
+        )
+        RowDivider()
+        SheetActionRow(
+            text = "لا",
+            icon = R.drawable.ic_close,
+            tint = Danger,
+            onClick = onDismiss,
+        )
     }
 }
 
@@ -1414,8 +1427,9 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     val slowed = vm.speed < 0.99f
 
     Column(Modifier.fillMaxSize().background(Cream)) {
+        // The title is the row text of the opened item only.
         TopBar(
-            title = vm.title,
+            title = vm.sourceTitle,
             onBack = vm::leavePlayer,
             rightSlot = { IconTapButton(R.drawable.ic_home, "الرئيسية", vm::homeFromPlayer) },
         )
@@ -1459,13 +1473,11 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 ayahLineRects(measurer, partText, availW, availH, padPx)
             }
             val rectsState = rememberUpdatedState(rects)
-            val boxW = constraints.maxWidth.toFloat()
-            val boxH = constraints.maxHeight.toFloat()
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(vm, boxW, boxH) {
+                    .pointerInput(vm) {
                         val touchSlop = viewConfiguration.touchSlop
                         val threshold = 48.dp.toPx()
                         val longPressMs = 250L
@@ -1497,26 +1509,29 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                 }
                             }
                             if (outcome == 0) {
-                                if (onText) {
-                                    // Long press on the ayah text: hold 0.75 speed; a release at a corner pins it.
-                                    vm.beginHoldSpeed()
-                                    try {
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                            if (change == null || !change.pressed) break
-                                            endX = change.position.x
-                                            endY = change.position.y
-                                        }
-                                    } finally {
-                                        vm.endHoldSpeed(isCorner(endX, endY, boxW, boxH, cornerSize))
-                                    }
-                                } else {
+                                // Long press anywhere on the ayah card: hold 0.75 speed;
+                                // a release at a corner pins it.
+                                vm.beginHoldSpeed()
+                                try {
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change != null) {
+                                            endX = change.position.x
+                                            endY = change.position.y
+                                        }
                                         if (change == null || !change.pressed) break
                                     }
+                                } finally {
+                                    vm.endHoldSpeed(
+                                        isCorner(
+                                            endX,
+                                            endY,
+                                            this@pointerInput.size.width.toFloat(),
+                                            this@pointerInput.size.height.toFloat(),
+                                            cornerSize,
+                                        )
+                                    )
                                 }
                             } else if (outcome == 1) {
                                 if (onText) {
@@ -1571,14 +1586,17 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                // Paused: a play triangle in the middle, no background, touch passes through.
+                // Paused: the play icon in a 192 circle with a 128 icon in the middle.
                 if (ayah != null && !vm.isPlaying && !vm.inGap) {
-                    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier.size(192.dp).clip(CircleShape).background(PrimarySoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_play),
                             contentDescription = "تشغيل",
                             tint = PrimaryText,
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(128.dp),
                         )
                     }
                 }
@@ -1652,29 +1670,27 @@ private fun PlayerScreen(vm: PlayerViewModel) {
 
     if (moreOpen) {
         QSheet(onDismiss = { moreOpen = false }) {
-            SheetCard {
+            SheetActionRow(
+                text = "المنجز",
+                icon = R.drawable.ic_check,
+                tint = PrimaryText,
+                onClick = {
+                    moreOpen = false
+                    vm.openDone()
+                },
+            )
+            if (vm.currentKey() != null) {
+                RowDivider()
+                val saved = vm.currentSaved()
                 SheetActionRow(
-                    text = "المنجز",
-                    icon = R.drawable.ic_check,
+                    text = if (saved) "إزالة من المحفوظات" else "الحفظ",
+                    icon = if (saved) R.drawable.ic_bookmark_remove else R.drawable.ic_bookmark,
                     tint = PrimaryText,
                     onClick = {
+                        vm.toggleCurrentSaved()
                         moreOpen = false
-                        vm.openDone()
                     },
                 )
-                if (vm.currentKey() != null) {
-                    RowDivider()
-                    val saved = vm.currentSaved()
-                    SheetActionRow(
-                        text = if (saved) "إزالة من المحفوظات" else "الحفظ",
-                        icon = if (saved) R.drawable.ic_bookmark_remove else R.drawable.ic_bookmark,
-                        tint = PrimaryText,
-                        onClick = {
-                            vm.toggleCurrentSaved()
-                            moreOpen = false
-                        },
-                    )
-                }
             }
         }
     }
