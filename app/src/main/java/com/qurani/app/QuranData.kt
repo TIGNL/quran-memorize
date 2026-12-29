@@ -51,9 +51,9 @@ data class Reciter(
 data class Bucket(val min: Int, val max: Int, val title: String) {
     companion object {
         val ALL = listOf(
-            Bucket(1, 5, "سور من ٥ آيات أو أقل"),
-            Bucket(6, 10, "سور من ٦ إلى ١٠ آيات"),
-            Bucket(11, 15, "سور من ١١ إلى ١٥ آية"),
+            Bucket(1, 5, "سور من 5 آيات أو أقل"),
+            Bucket(6, 10, "سور من 6 إلى 10 آيات"),
+            Bucket(11, 15, "سور من 11 إلى 15 آية"),
         )
     }
 }
@@ -76,7 +76,7 @@ class QuranRepository(context: Context) {
                     id = o.getString("id"),
                     title = o.getString("title"),
                     surah = o.getInt("surah"),
-                    subtitle = o.optString("subtitle", ""),
+                    subtitle = latinDigits(o.optString("subtitle", "")),
                     previewSeconds = o.optInt("previewSeconds", 20),
                     ayahs = parseAyahs(o.getJSONArray("ayahs")),
                 )
@@ -144,6 +144,10 @@ class QuranRepository(context: Context) {
             noGap = a.optBoolean("noGap", false),
         )
 
+    // Numbers are shown as 123 in the whole app, even if old data has ٠١٢٣.
+    private fun latinDigits(s: String): String =
+        s.map { c -> if (c in '٠'..'٩') '0' + (c - '٠') else c }.joinToString("")
+
     private fun parseWords(a: JSONObject): List<WordTime> {
         val arr = a.optJSONArray("w") ?: return emptyList()
         val list = ArrayList<WordTime>(arr.length())
@@ -154,6 +158,3 @@ class QuranRepository(context: Context) {
         return list
     }
 }
-
-fun toArabic(n: Int): String =
-    n.toString().map { c -> if (c in '0'..'9') '٠' + (c - '0') else c }.joinToString("")

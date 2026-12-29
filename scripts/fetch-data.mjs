@@ -43,11 +43,6 @@ const MUALLIM_KURSI_PHRASES = [
 // starts a new piece.
 const PAUSE_SPLIT_MS = 1000;
 
-const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-function ar(n) {
-  return String(n).replace(/\d/g, (d) => AR_DIGITS[Number(d)]);
-}
-
 function pad(n, len) {
   return String(n).padStart(len, '0');
 }
@@ -425,7 +420,7 @@ async function buildReciter(reciter) {
           title: 'آية الكرسي',
           surah: 2,
           ayah: 255,
-          subtitle: `البقرة آ ${ar(255)}`,
+          subtitle: 'البقرة آ 255',
           previewSeconds: 20,
           ayahs: kursiAyahs,
         },
