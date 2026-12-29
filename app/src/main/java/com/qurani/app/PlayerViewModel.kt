@@ -101,6 +101,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // Loop the whole source from its beginning after its last piece.
     var repeatSurah by mutableStateOf(false)
         private set
+    // Loop the current ayah after it ends.
+    var repeatAyah by mutableStateOf(false)
+        private set
+    // After the last piece of a source, continue with the next source in the list.
+    var sequential by mutableStateOf(false)
+        private set
+    // True while the long press on the ayah text is held.
+    var holdingSpeed by mutableStateOf(false)
+        private set
     var errorMessage by mutableStateOf<String?>(null)
         private set
     var previewingKey by mutableStateOf<String?>(null)
@@ -264,6 +273,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goHome() {
+        screen = Screen.Home
+    }
+
+    // Home button inside the player: leave the player the same way as back, then go home.
+    fun homeFromPlayer() {
+        leavePlayer()
         screen = Screen.Home
     }
 
@@ -615,7 +630,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val surah = if (basmala) null else currentSurah
         if (surah != null) savePosition(surah, i, play)
         val base = sourceTitle
-        title = if (basmala) "$base ${a.text}" else if (surah != null) "$base آ ${toArabic(a.n)}" else base
+        title = if (basmala) "$base ${a.text}" else if (surah != null) "$base آ ${a.n}" else base
         ayahPlayedMs = 0L
         playStartAt = SystemClock.elapsedRealtime()
         val prev = if (i > 0) ayahs.getOrNull(i - 1) else null
@@ -709,11 +724,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun advanceAfterEnd() {
         if (index < ayahs.lastIndex) {
-            loadAyah(index + 1, play = true)
+            if (repeatAyah) loadAyah(index, play = true) else loadAyah(index + 1, play = true)
+        } else if (repeatAyah && ayahs.isNotEmpty()) {
+            loadAyah(index, play = true)
         } else if (repeatSurah && ayahs.isNotEmpty()) {
             // Loop the source from its first piece (the basmala when there is one).
             restartSource()
-        } else {
+        } else if (!(sequential && ayahs.isNotEmpty() && stepSource(1, play = true))) {
             gapJob?.cancel()
             gapJob = null
             inGap = false
@@ -721,7 +738,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun restartSource() {
+    // Play the source again from its first piece (the basmala when there is one).
+    fun restartSource() {
         val start = if (basmalaForCurrent() != null) -1 else 0
         loadAyah(start, play = true)
     }
@@ -772,22 +790,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun goPrevSource() = stepSource(-1)
 
-    private fun stepSource(step: Int) {
-        val active = isPlaying || inGap
+    // Returns true when another source was opened.
+    private fun stepSource(step: Int, play: Boolean = isPlaying || inGap): Boolean {
         val surahNumber = currentSurah
         if (surahNumber != null) {
             val list = repo.surahs
             val i = list.indexOfFirst { it.surah == surahNumber }
-            if (i < 0) return
-            val s = list.getOrNull(i + step) ?: return
-            openSurahInPlayer(s, active)
+            if (i < 0) return false
+            val s = list.getOrNull(i + step) ?: return false
+            openSurahInPlayer(s, play)
+            return true
         } else {
-            val id = currentItemId ?: return
+            val id = currentItemId ?: return false
             val list = repo.ayahItems
             val i = list.indexOfFirst { it.id == id }
-            if (i < 0) return
-            val item = list.getOrNull(i + step) ?: return
-            openAyahItemInPlayer(item, active)
+            if (i < 0) return false
+            val item = list.getOrNull(i + step) ?: return false
+            openAyahItemInPlayer(item, play)
+            return true
         }
     }
 
@@ -829,9 +849,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         repeatSurah = !repeatSurah
     }
 
-    fun toggleSpeed() {
-        speedBeforeHold = null
-        applySpeed(if (speed > 0.99f) 0.75f else 1f)
+    fun toggleRepeatAyah() {
+        repeatAyah = !repeatAyah
+    }
+
+    fun toggleSequential() {
+        sequential = !sequential
     }
 
     private var speedBeforeHold: Float? = null
@@ -841,18 +864,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player.setPlaybackParameters(PlaybackParameters(value))
     }
 
-    // Temporary 0.75 speed while the finger stays down; the speed from before
-    // the hold comes back on release.
+    // Long press on the ayah text: 0.75 speed while the finger stays down.
     fun beginHoldSpeed() {
         if (speedBeforeHold != null) return
         speedBeforeHold = speed
-        applySpeed(0.75f)
+        holdingSpeed = true
+        if (speed > 0.99f) applySpeed(0.75f)
     }
 
-    fun endHoldSpeed() {
+    // On release at a corner the speed is pinned: 1 goes to 0.75, and 0.75 goes
+    // back to 1. Anywhere else the speed from before the hold comes back.
+    fun endHoldSpeed(atCorner: Boolean = false) {
         val previous = speedBeforeHold ?: return
         speedBeforeHold = null
-        applySpeed(previous)
+        holdingSpeed = false
+        val target = when {
+            atCorner -> if (previous > 0.99f) 0.75f else 1f
+            else -> previous
+        }
+        applySpeed(target)
     }
 
     fun toggleReadAlong() {
