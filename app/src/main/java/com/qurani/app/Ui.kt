@@ -152,11 +152,14 @@ private val AmiriQuran = FontFamily(Font(R.font.amiri_quran))
 
 // ---------- Unified spacing and sizes ----------
 // 16 around the page content and the cards, 16 between separate cards.
-// 8 inside a row (an icon and its text) and around a text-only row.
+// 8 inside a row that starts with an icon; 16 between the icon and its text.
+// 16 from the right and the left in a row that has no icon on its right.
 // 2 between rows, slots and bar segments.
 // Every bar and every row is 64 high; the round button is 48 with a 32 icon.
+// Row text is 20sp, title text is 24sp.
 private val Gap = 8.dp
 private val Pad = 16.dp
+private val IconGap = 16.dp
 private val Divider = 2.dp
 private val Radius = 24.dp
 private val IconSize = 32.dp
@@ -164,6 +167,8 @@ private val ButtonSize = 48.dp
 private val SlotSize = 64.dp
 private val RowHeight = 64.dp
 private val BarHeight = 64.dp
+private val RowFontSize = 20.sp
+private val TitleFontSize = 24.sp
 private val AyahFontSize = 32.sp
 
 // The ayah text style: fixed size for every ayah.
@@ -262,7 +267,7 @@ private fun SheetActionRow(
             .clickable(onClick = onClick)
             .padding(horizontal = Gap),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Gap),
+        horizontalArrangement = Arrangement.spacedBy(IconGap),
     ) {
         Box(
             modifier = Modifier
@@ -281,7 +286,7 @@ private fun SheetActionRow(
         Text(
             text = text,
             color = Ink,
-            fontSize = 16.sp,
+            fontSize = RowFontSize,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -294,13 +299,13 @@ private fun SheetActionRow(
 @Composable
 private fun TitleRow(text: String) {
     Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = RowHeight).padding(horizontal = Gap),
+        modifier = Modifier.fillMaxWidth().heightIn(min = RowHeight).padding(horizontal = Pad),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             color = Ink,
-            fontSize = 20.sp,
+            fontSize = TitleFontSize,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
@@ -308,15 +313,16 @@ private fun TitleRow(text: String) {
     }
 }
 
-// Description row: row text size, 8 padding, no 64 height cap, 8 between lines.
+// Description row: row text size, 16 on the sides and 8 above and below, no 64 height cap,
+// 8 between lines.
 @Composable
 private fun DescriptionRow(text: String) {
     Text(
         text = text,
         color = Muted,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        modifier = Modifier.fillMaxWidth().padding(Gap),
+        fontSize = RowFontSize,
+        lineHeight = 28.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Pad, vertical = Gap),
     )
 }
 
@@ -328,7 +334,7 @@ private fun ErrorRow(text: String) {
         color = Danger,
         fontSize = 12.sp,
         lineHeight = 20.sp,
-        modifier = Modifier.fillMaxWidth().padding(Gap),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Pad, vertical = Gap),
     )
 }
 
@@ -371,7 +377,7 @@ private fun BigButton(
             )
             .padding(horizontal = Gap),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Gap),
+        horizontalArrangement = Arrangement.spacedBy(IconGap),
     ) {
         Box(
             modifier = Modifier
@@ -390,7 +396,7 @@ private fun BigButton(
         Text(
             text = text,
             color = Ink,
-            fontSize = 16.sp,
+            fontSize = RowFontSize,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -461,7 +467,7 @@ private fun TopBar(
                 Text(
                     text = title,
                     color = Ink,
-                    fontSize = 20.sp,
+                    fontSize = TitleFontSize,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -891,12 +897,12 @@ private fun ListRow(
     ) {
         Text(
             text = title,
-            fontSize = 16.sp,
+            fontSize = RowFontSize,
             fontWeight = FontWeight.Bold,
             color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = Gap),
+            modifier = Modifier.weight(1f).padding(horizontal = Pad),
         )
         ButtonDivider()
         // RTL: save sits to the right of the done button, next to it.
@@ -1026,12 +1032,12 @@ private fun SettingsRow(
                 onClick = onClick,
                 onLongClick = desc?.let { d -> { sheet = d } },
             )
-            .padding(horizontal = Gap),
+            .padding(horizontal = Pad),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = title,
-            fontSize = 16.sp,
+            fontSize = RowFontSize,
             fontWeight = FontWeight.Bold,
             color = Ink,
             maxLines = 1,
@@ -1194,13 +1200,13 @@ private fun ChoiceRow(
                 onClick = onClick,
                 onLongClick = desc?.let { d -> { sheet = d } },
             )
-            .padding(horizontal = Gap),
-        horizontalArrangement = Arrangement.spacedBy(Gap),
+            .padding(horizontal = Pad),
+        horizontalArrangement = Arrangement.spacedBy(IconGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            fontSize = 16.sp,
+            fontSize = RowFontSize,
             fontWeight = FontWeight.Bold,
             color = Ink,
             maxLines = 1,
@@ -1252,7 +1258,7 @@ private fun DownloadsActionButton(
         Text(
             text = text,
             color = if (enabled) PrimaryText else Muted,
-            fontSize = 16.sp,
+            fontSize = RowFontSize,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1340,12 +1346,12 @@ private fun DownloadRow(
                 .pointerInput(desc) {
                     detectTapGestures(onLongPress = { desc?.let { sheet = it } })
                 }
-                .padding(horizontal = Gap),
+                .padding(horizontal = Pad),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
                 text = name,
-                fontSize = 16.sp,
+                fontSize = RowFontSize,
                 fontWeight = FontWeight.Bold,
                 color = Ink,
                 maxLines = 1,
