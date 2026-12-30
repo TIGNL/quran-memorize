@@ -39,10 +39,6 @@ const MUALLIM_KURSI_PHRASES = [
   [27, 32], [33, 40], [41, 44], [45, 47], [48, 50],
 ];
 
-// A real stop of the reciter (a gap of 1 s or more between two words)
-// starts a new piece.
-const PAUSE_SPLIT_MS = 1000;
-
 function pad(n, len) {
   return String(n).padStart(len, '0');
 }
@@ -188,43 +184,6 @@ function fixOverlaps(list) {
   return list;
 }
 
-// Split one ayah at the real stops of the reciter (a gap of PAUSE_SPLIT_MS or
-// more between two timed words). Untimed word parts stay with the timed word
-// after them. Each piece keeps the ayah number and absolute file times.
-function splitAyahPieces(reciter, surah, ayah, parts, words, startMs, endMs, extra) {
-  if (parts.length !== words.length) {
-    throw new Error(`word list mismatch for ${reciter.id} ${surah}:${ayah}`);
-  }
-  const timed = [];
-  for (let i = 0; i < words.length; i++) if (words[i][0] >= 0) timed.push(i);
-  if (timed.length === 0) throw new Error(`no word timings for ${reciter.id} ${surah}:${ayah}`);
-  const starts = [0];
-  for (let k = 1; k < timed.length; k++) {
-    const gap = words[timed[k]][0] - words[timed[k - 1]][1];
-    if (gap >= PAUSE_SPLIT_MS) starts.push(timed[k - 1] + 1);
-  }
-  const pieces = [];
-  for (let p = 0; p < starts.length; p++) {
-    const a = starts[p];
-    const b = p + 1 < starts.length ? starts[p + 1] : parts.length;
-    const slice = words.slice(a, b);
-    const ts = slice.filter((w) => w[0] >= 0);
-    const last = p + 1 === starts.length;
-    const pieceStart = ts[0][0];
-    const pieceEnd = last ? Math.max(endMs, ts[ts.length - 1][1]) : ts[ts.length - 1][1];
-    if (!(pieceEnd > pieceStart)) throw new Error(`bad piece for ${reciter.id} ${surah}:${ayah}`);
-    pieces.push({
-      n: ayah,
-      text: parts.slice(a, b).join(' '),
-      startMs: pieceStart,
-      endMs: pieceEnd,
-      w: slice,
-      ...extra,
-    });
-  }
-  return pieces;
-}
-
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'qurani-'));
 }
@@ -329,11 +288,20 @@ async function buildReciter(reciter) {
       if (!kfWords || kfWords.length === 0) throw new Error(`text missing for ${surah}:${n}`);
       const kfParts = kfWords.map((w) => plainParts(w[1]));
       const parts = kfParts.flat();
+      if (parts.length !== w.length) {
+        throw new Error(`word list mismatch for ${reciter.id} ${surah}:${n}`);
+      }
       const t = timings.get(n);
       const w = alignWordTimings(reciter, surah, n, kfParts, wordTimings.get(n) || [], 0);
+      // One piece per ayah: the whole ayah with its timing.
+      const ts = w.filter((x) => x[0] >= 0);
+      if (ts.length === 0) throw new Error(`no word timings for ${reciter.id} ${surah}:${n}`);
+      const startMs = ts[0][0];
+      const endMs = Math.max(t.endMs, ts[ts.length - 1][1]);
+      if (!(endMs > startMs)) throw new Error(`bad ayah timing for ${reciter.id} ${surah}:${n}`);
       // In al-Fatiha the basmala is ayah 1; no pause follows it.
       const extra = surah === 1 && n === 1 ? { noGap: true } : {};
-      ayahs.push(...splitAyahPieces(reciter, surah, n, parts, w, t.startMs, t.endMs, extra));
+      ayahs.push({ n, text: parts.join(' '), startMs, endMs, w, ...extra });
       if (surah === 1 && n === 1) {
         const cutStart = Math.max(0, t.startMs - 80);
         const nextStart = timings.get(2)?.startMs ?? Infinity;
@@ -343,7 +311,7 @@ async function buildReciter(reciter) {
       }
     }
     surahs.push({ surah, name: SURAH_NAMES[surah], ayahCount, audio: surahAudio(reciter, surah), ayahs });
-    console.log(`${reciter.id} surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs, ${ayahs.length} pieces`);
+    console.log(`${reciter.id} surah ${surah} ${SURAH_NAMES[surah]}: ${ayahCount} ayahs`);
   }
 
   // ---------- Basmala ----------
