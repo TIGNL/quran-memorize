@@ -456,6 +456,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         currentKey()?.let { toggleSaved(it) }
     }
 
+    fun currentDone(): Boolean = currentKey()?.let { isDone(it) } ?: false
+
+    fun toggleCurrentDone() {
+        val key = currentKey() ?: return
+        if (isDone(key)) removeDone(key) else addDone(key)
+    }
+
     // ---------- Done items ----------
 
     private fun loadDone(): List<String> =
