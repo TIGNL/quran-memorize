@@ -871,12 +871,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player.setPlaybackParameters(PlaybackParameters(value))
     }
 
-    // Long press on the ayah text: 0.75 speed while the finger stays down.
+    // Long press anywhere on the ayah card: 0.75 speed while the finger stays
+    // down. A paused player resumes playback at once.
     fun beginHoldSpeed() {
         if (speedBeforeHold != null) return
         speedBeforeHold = speed
         holdingSpeed = true
         if (speed > 0.99f) applySpeed(0.75f)
+        if (!isPlaying && !inGap && ayahs.isNotEmpty()) {
+            if (player.playbackState == Player.STATE_ENDED) {
+                restartSource()
+            } else {
+                errorMessage = null
+                clockResume()
+                player.play()
+                isPlaying = true
+                startWordTracking()
+            }
+        }
     }
 
     // On release at a corner the speed is pinned: 1 goes to 0.75, and 0.75 goes
