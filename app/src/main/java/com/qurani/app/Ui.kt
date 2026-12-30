@@ -251,11 +251,11 @@ private fun QSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() ->
     }
 }
 
-// Handle row of every sheet card: a 64 high row with a decorative 64 x 8 pill in the middle.
+// Handle row of every sheet card: a 32 high row with a decorative 64 x 8 pill in the middle.
 @Composable
 private fun SheetHandleRow() {
     Box(
-        modifier = Modifier.fillMaxWidth().height(RowHeight),
+        modifier = Modifier.fillMaxWidth().height(32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -1512,8 +1512,9 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                     }
                                 }
                                 if (outcome == 0) {
-                                    // Long press anywhere on the ayah card: hold 0.75 speed;
-                                    // a release at a corner pins it.
+                                    // Long press anywhere on the ayah card, even over the play
+                                    // icon: hold 0.75 speed and resume playback when paused;
+                                    // a release at a corner pins the speed.
                                     vm.beginHoldSpeed()
                                     try {
                                         while (true) {
@@ -1780,8 +1781,9 @@ private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int):
     return parts
 }
 
-// Line rectangles of the shown part in card coordinates, used to tell a tap on
-// the ayah text from a tap on the empty area around it.
+// Full-width bands of the shown part's lines in card coordinates, from one card
+// side to the other. A tap on a band repeats the ayah; the area above and below
+// the lines is for the other shortcuts.
 private fun ayahLineRects(
     measurer: TextMeasurer,
     text: String,
@@ -1797,12 +1799,13 @@ private fun ayahLineRects(
     )
     val top = padPx + (availHeight - result.size.height) / 2f
     val rects = ArrayList<Rect>(result.lineCount)
+    val cardWidth = (availWidth + padPx * 2).toFloat()
     for (i in 0 until result.lineCount) {
         rects.add(
             Rect(
-                left = padPx + result.getLineLeft(i),
+                left = 0f,
                 top = top + result.getLineTop(i),
-                right = padPx + result.getLineRight(i),
+                right = cardWidth,
                 bottom = top + result.getLineBottom(i),
             )
         )
