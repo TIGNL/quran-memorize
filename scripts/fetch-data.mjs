@@ -288,11 +288,11 @@ async function buildReciter(reciter) {
       if (!kfWords || kfWords.length === 0) throw new Error(`text missing for ${surah}:${n}`);
       const kfParts = kfWords.map((w) => plainParts(w[1]));
       const parts = kfParts.flat();
+      const t = timings.get(n);
+      const w = alignWordTimings(reciter, surah, n, kfParts, wordTimings.get(n) || [], 0);
       if (parts.length !== w.length) {
         throw new Error(`word list mismatch for ${reciter.id} ${surah}:${n}`);
       }
-      const t = timings.get(n);
-      const w = alignWordTimings(reciter, surah, n, kfParts, wordTimings.get(n) || [], 0);
       // One piece per ayah: the whole ayah with its timing.
       const ts = w.filter((x) => x[0] >= 0);
       if (ts.length === 0) throw new Error(`no word timings for ${reciter.id} ${surah}:${n}`);
