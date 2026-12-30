@@ -251,17 +251,17 @@ private fun QSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() ->
     }
 }
 
-// Handle row of every sheet card: 8 above and below, a decorative 32 x 16 pill.
+// Handle row of every sheet card: a 64 high row with a decorative 64 x 8 pill in the middle.
 @Composable
 private fun SheetHandleRow() {
     Box(
-        modifier = Modifier.fillMaxWidth().height(32.dp).padding(vertical = Gap),
+        modifier = Modifier.fillMaxWidth().height(RowHeight),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(width = 32.dp, height = 16.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(width = 64.dp, height = 8.dp)
+                .clip(RoundedCornerShape(4.dp))
                 .background(PrimaryMid),
         )
     }
@@ -1444,171 +1444,175 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 )
             }
         }
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(start = Pad, end = Pad, top = if (slowed) Gap else Pad, bottom = Pad)
                 .clip(RoundedCornerShape(Radius))
                 .background(CardWhite),
-            contentAlignment = Alignment.Center,
         ) {
-            val ayah = vm.currentAyah()
-            val density = LocalDensity.current
-            val padPx = with(density) { Pad.toPx() }
-            val availW = constraints.maxWidth - (padPx * 2).toInt()
-            val availH = constraints.maxHeight - (padPx * 2).toInt()
-            val measurer = rememberTextMeasurer()
-            val parts = remember(ayah?.text, availW) {
-                if (ayah == null || availW <= 0) emptyList() else splitAyahParts(measurer, ayah.text, availW)
-            }
-            val words = remember(ayah?.text) { ayah?.text?.split(' ') ?: emptyList() }
-            val activeWord =
-                if (ayah != null && ayah.words.size == words.size && vm.wordIndex in words.indices) vm.wordIndex else -1
-            val partIndex = if (activeWord >= 0) parts.indexOfFirst { activeWord in it }.coerceAtLeast(0) else 0
-            val part = parts.getOrNull(partIndex)
-            val partText = if (part != null) words.subList(part.first, part.last + 1).joinToString(" ") else ""
-            val activeLocal = if (part != null && activeWord >= 0) activeWord - part.first else -1
-            val rects = remember(partText, availW, availH, padPx) {
-                ayahLineRects(measurer, partText, availW, availH, padPx)
-            }
-            val rectsState = rememberUpdatedState(rects)
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val ayah = vm.currentAyah()
+                val density = LocalDensity.current
+                val padPx = with(density) { Pad.toPx() }
+                val availW = constraints.maxWidth - (padPx * 2).toInt()
+                val availH = constraints.maxHeight - (padPx * 2).toInt()
+                val measurer = rememberTextMeasurer()
+                val parts = remember(ayah?.text, availW) {
+                    if (ayah == null || availW <= 0) emptyList() else splitAyahParts(measurer, ayah.text, availW)
+                }
+                val words = remember(ayah?.text) { ayah?.text?.split(' ') ?: emptyList() }
+                val activeWord =
+                    if (ayah != null && ayah.words.size == words.size && vm.wordIndex in words.indices) vm.wordIndex else -1
+                val partIndex = if (activeWord >= 0) parts.indexOfFirst { activeWord in it }.coerceAtLeast(0) else 0
+                val part = parts.getOrNull(partIndex)
+                val partText = if (part != null) words.subList(part.first, part.last + 1).joinToString(" ") else ""
+                val activeLocal = if (part != null && activeWord >= 0) activeWord - part.first else -1
+                val rects = remember(partText, availW, availH, padPx) {
+                    ayahLineRects(measurer, partText, availW, availH, padPx)
+                }
+                val rectsState = rememberUpdatedState(rects)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(vm) {
-                        val touchSlop = viewConfiguration.touchSlop
-                        val threshold = 48.dp.toPx()
-                        val longPressMs = 250L
-                        val cornerSize = 72.dp.toPx()
-                        val tapDelayMs = 128L
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val startX = down.position.x
-                            val startY = down.position.y
-                            val onText = rectsState.value.any { it.contains(down.position) }
-                            var endX = startX
-                            var endY = startY
-                            // 0 = long press, 1 = tap, 2 = drag.
-                            var outcome = 0
-                            withTimeoutOrNull(longPressMs) {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null || !change.pressed) {
-                                        outcome = 1
-                                        break
-                                    }
-                                    endX = change.position.x
-                                    endY = change.position.y
-                                    if (abs(endX - startX) > touchSlop || abs(endY - startY) > touchSlop) {
-                                        outcome = 2
-                                        break
-                                    }
-                                }
-                            }
-                            if (outcome == 0) {
-                                // Long press anywhere on the ayah card: hold 0.75 speed;
-                                // a release at a corner pins it.
-                                vm.beginHoldSpeed()
-                                try {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(vm) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            val threshold = 48.dp.toPx()
+                            val longPressMs = 250L
+                            val cornerSize = 72.dp.toPx()
+                            val tapDelayMs = 128L
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startX = down.position.x
+                                val startY = down.position.y
+                                val onText = rectsState.value.any { it.contains(down.position) }
+                                var endX = startX
+                                var endY = startY
+                                // 0 = long press, 1 = tap, 2 = drag.
+                                var outcome = 0
+                                withTimeoutOrNull(longPressMs) {
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id }
-                                        if (change != null) {
-                                            endX = change.position.x
-                                            endY = change.position.y
+                                        if (change == null || !change.pressed) {
+                                            outcome = 1
+                                            break
                                         }
-                                        if (change == null || !change.pressed) break
+                                        endX = change.position.x
+                                        endY = change.position.y
+                                        if (abs(endX - startX) > touchSlop || abs(endY - startY) > touchSlop) {
+                                            outcome = 2
+                                            break
+                                        }
                                     }
-                                } finally {
-                                    vm.endHoldSpeed(
-                                        isCorner(
-                                            endX,
-                                            endY,
-                                            this@pointerInput.size.width.toFloat(),
-                                            this@pointerInput.size.height.toFloat(),
-                                            cornerSize,
-                                        )
-                                    )
                                 }
-                            } else if (outcome == 1) {
-                                if (onText) {
-                                    // Tap on the ayah text: repeat the current ayah.
-                                    vm.repeatCurrentAyah()
-                                } else {
-                                    // Empty area: a second tap within 128ms restarts the surah;
-                                    // one tap without a second toggles play.
-                                    val second = withTimeoutOrNull(tapDelayMs) {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                    }
-                                    if (second != null) {
-                                        vm.restartSource()
+                                if (outcome == 0) {
+                                    // Long press anywhere on the ayah card: hold 0.75 speed;
+                                    // a release at a corner pins it.
+                                    vm.beginHoldSpeed()
+                                    try {
                                         while (true) {
                                             val event = awaitPointerEvent()
-                                            if (event.changes.none { it.pressed }) break
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change != null) {
+                                                endX = change.position.x
+                                                endY = change.position.y
+                                            }
+                                            if (change == null || !change.pressed) break
                                         }
-                                    } else {
-                                        vm.togglePlay()
+                                    } finally {
+                                        vm.endHoldSpeed(
+                                            isCorner(
+                                                endX,
+                                                endY,
+                                                this@pointerInput.size.width.toFloat(),
+                                                this@pointerInput.size.height.toFloat(),
+                                                cornerSize,
+                                            )
+                                        )
                                     }
-                                }
-                            } else {
-                                // Finish the drag, then use its direction at release.
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null || !change.pressed) break
-                                    endX = change.position.x
-                                    endY = change.position.y
-                                }
-                                val dx = endX - startX
-                                val dy = endY - startY
-                                if (abs(dx) >= abs(dy)) {
-                                    // Right swipe shows the next piece, left swipe the previous one.
-                                    if (dx > threshold) vm.goNext()
-                                    else if (dx < -threshold) vm.goPrev()
+                                } else if (outcome == 1) {
+                                    if (onText) {
+                                        // Tap on the ayah text: repeat the current ayah.
+                                        vm.repeatCurrentAyah()
+                                    } else {
+                                        // Empty area: a second tap within 128ms restarts the surah;
+                                        // one tap without a second toggles play.
+                                        val second = withTimeoutOrNull(tapDelayMs) {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                        }
+                                        if (second != null) {
+                                            vm.restartSource()
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                if (event.changes.none { it.pressed }) break
+                                            }
+                                        } else {
+                                            vm.togglePlay()
+                                        }
+                                    }
                                 } else {
-                                    // Up swipe opens the next surah/item, down swipe the previous one.
-                                    if (dy < -threshold) vm.goNextSource()
-                                    else if (dy > threshold) vm.goPrevSource()
+                                    // Finish the drag, then use its direction at release.
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed) break
+                                        endX = change.position.x
+                                        endY = change.position.y
+                                    }
+                                    val dx = endX - startX
+                                    val dy = endY - startY
+                                    if (abs(dx) >= abs(dy)) {
+                                        // Right swipe shows the next piece, left swipe the previous one.
+                                        if (dx > threshold) vm.goNext()
+                                        else if (dx < -threshold) vm.goPrev()
+                                    } else {
+                                        // Up swipe opens the next surah/item, down swipe the previous one.
+                                        if (dy < -threshold) vm.goNextSource()
+                                        else if (dy > threshold) vm.goPrevSource()
+                                    }
                                 }
                             }
                         }
-                    }
-                    .padding(Pad),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (ayah != null) {
-                    AyahText(
-                        partText = partText,
-                        activeLocal = activeLocal,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                // Paused: the play icon in a 192 circle with a 128 icon in the middle.
-                if (ayah != null && !vm.isPlaying && !vm.inGap) {
-                    Box(
-                        modifier = Modifier.size(192.dp).clip(CircleShape).background(PrimarySoft),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_play),
-                            contentDescription = "تشغيل",
-                            tint = PrimaryText,
-                            modifier = Modifier.size(128.dp),
+                        .padding(Pad),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (ayah != null) {
+                        AyahText(
+                            partText = partText,
+                            activeLocal = activeLocal,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    // Paused: the play icon in a 192 circle with a 128 icon in the middle.
+                    if (ayah != null && !vm.isPlaying && !vm.inGap) {
+                        Box(
+                            modifier = Modifier.size(192.dp).clip(CircleShape).background(PrimarySoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_play),
+                                contentDescription = "تشغيل",
+                                tint = PrimaryText,
+                                modifier = Modifier.size(128.dp),
+                            )
+                        }
+                    }
                 }
-            }
 
-            // Small locks in the four corners while the 0.75 hold is active.
-            if (vm.holdingSpeed) {
-                Box(Modifier.fillMaxSize()) {
-                    SpeedLock(Modifier.align(Alignment.TopStart))
-                    SpeedLock(Modifier.align(Alignment.TopEnd))
-                    SpeedLock(Modifier.align(Alignment.BottomStart))
-                    SpeedLock(Modifier.align(Alignment.BottomEnd))
+                // Small locks in the four corners while the 0.75 hold is active.
+                if (vm.holdingSpeed) {
+                    Box(Modifier.fillMaxSize()) {
+                        SpeedLock(Modifier.align(Alignment.TopStart))
+                        SpeedLock(Modifier.align(Alignment.TopEnd))
+                        SpeedLock(Modifier.align(Alignment.BottomStart))
+                        SpeedLock(Modifier.align(Alignment.BottomEnd))
+                    }
                 }
             }
         }
@@ -1670,16 +1674,17 @@ private fun PlayerScreen(vm: PlayerViewModel) {
 
     if (moreOpen) {
         QSheet(onDismiss = { moreOpen = false }) {
-            SheetActionRow(
-                text = "المنجز",
-                icon = R.drawable.ic_check,
-                tint = PrimaryText,
-                onClick = {
-                    moreOpen = false
-                    vm.openDone()
-                },
-            )
             if (vm.currentKey() != null) {
+                val done = vm.currentDone()
+                SheetActionRow(
+                    text = if (done) "إزالة من المنجز" else "المنجز",
+                    icon = if (done) R.drawable.ic_check_remove else R.drawable.ic_check,
+                    tint = PrimaryText,
+                    onClick = {
+                        vm.toggleCurrentDone()
+                        moreOpen = false
+                    },
+                )
                 RowDivider()
                 val saved = vm.currentSaved()
                 SheetActionRow(
