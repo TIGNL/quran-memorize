@@ -50,6 +50,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.abs
@@ -1436,6 +1438,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     var moreOpen by remember { mutableStateOf(false) }
     var pendingPlayerDone by remember { mutableStateOf<String?>(null) }
     val slowed = vm.speed < 0.99f
+    val gestureScope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(Cream)) {
         // The title is the row text of the opened item only.
@@ -1540,8 +1543,8 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                             val dividerPx = 2.dp.toPx()
                             val gapPx = Pad.toPx()
                             awaitEachGesture {
-                                dragX.snapTo(0f)
-                                dragY.snapTo(0f)
+                                gestureScope.launch { dragX.snapTo(0f) }
+                                gestureScope.launch { dragY.snapTo(0f) }
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val startX = down.position.x
                                 val startY = down.position.y
@@ -1567,13 +1570,15 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                     if (outcome == 1) {
                                         if (axis == 1) {
                                             val allowed = if (lastDx > 0) vm.canGoNext() else vm.canGoPrev()
-                                            dragX.snapTo(if (allowed) lastDx else lastDx * 0.2f)
-                                            dragY.snapTo(0f)
+                                            val tx = if (allowed) lastDx else lastDx * 0.2f
+                                            gestureScope.launch { dragX.snapTo(tx) }
+                                            gestureScope.launch { dragY.snapTo(0f) }
                                         } else {
                                             val allowed = if (lastDy < 0) vm.nextSourceAyahPreview() != null
                                             else vm.prevSourceAyahPreview() != null
-                                            dragY.snapTo(if (allowed) lastDy else lastDy * 0.2f)
-                                            dragX.snapTo(0f)
+                                            val ty = if (allowed) lastDy else lastDy * 0.2f
+                                            gestureScope.launch { dragY.snapTo(ty) }
+                                            gestureScope.launch { dragX.snapTo(0f) }
                                         }
                                     }
                                 }
@@ -1601,35 +1606,39 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                     val strideX = size.width + gapPx
                                     val strideY = size.height + gapPx
                                     if (axis == 1) {
-                                        when {
-                                            lastDx > threshold && vm.canGoNext() -> {
-                                                dragX.animateTo(strideX, tween(200))
-                                                vm.goNext()
-                                                dragX.snapTo(0f)
+                                        gestureScope.launch {
+                                            when {
+                                                lastDx > threshold && vm.canGoNext() -> {
+                                                    dragX.animateTo(strideX, tween(200))
+                                                    vm.goNext()
+                                                    dragX.snapTo(0f)
+                                                }
+                                                lastDx < -threshold && vm.canGoPrev() -> {
+                                                    dragX.animateTo(-strideX, tween(200))
+                                                    vm.goPrev()
+                                                    dragX.snapTo(0f)
+                                                }
+                                                else -> dragX.animateTo(0f, tween(180))
                                             }
-                                            lastDx < -threshold && vm.canGoPrev() -> {
-                                                dragX.animateTo(-strideX, tween(200))
-                                                vm.goPrev()
-                                                dragX.snapTo(0f)
-                                            }
-                                            else -> dragX.animateTo(0f, tween(180))
                                         }
-                                        dragY.snapTo(0f)
+                                        gestureScope.launch { dragY.snapTo(0f) }
                                     } else if (axis == 2) {
-                                        when {
-                                            lastDy < -threshold && vm.nextSourceAyahPreview() != null -> {
-                                                dragY.animateTo(-strideY, tween(200))
-                                                vm.goNextSource()
-                                                dragY.snapTo(0f)
+                                        gestureScope.launch {
+                                            when {
+                                                lastDy < -threshold && vm.nextSourceAyahPreview() != null -> {
+                                                    dragY.animateTo(-strideY, tween(200))
+                                                    vm.goNextSource()
+                                                    dragY.snapTo(0f)
+                                                }
+                                                lastDy > threshold && vm.prevSourceAyahPreview() != null -> {
+                                                    dragY.animateTo(strideY, tween(200))
+                                                    vm.goPrevSource()
+                                                    dragY.snapTo(0f)
+                                                }
+                                                else -> dragY.animateTo(0f, tween(180))
                                             }
-                                            lastDy > threshold && vm.prevSourceAyahPreview() != null -> {
-                                                dragY.animateTo(strideY, tween(200))
-                                                vm.goPrevSource()
-                                                dragY.snapTo(0f)
-                                            }
-                                            else -> dragY.animateTo(0f, tween(180))
                                         }
-                                        dragX.snapTo(0f)
+                                        gestureScope.launch { dragX.snapTo(0f) }
                                     }
                                     dragAxis = 0
                                 }
