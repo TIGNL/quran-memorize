@@ -574,10 +574,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun currentAyah(): Ayah? = unitAt(index)
 
-    fun canGoPrev(): Boolean = index > 0 || (index == 0 && basmalaForCurrent() != null)
-
-    fun canGoNext(): Boolean = index < ayahs.lastIndex
-
     // File range of one ayah: its stored clip (Kursi phrases, basmala) or the
     // ayah timing with a small lead and tail.
     private fun clipBounds(a: Ayah, prev: Ayah?, next: Ayah?): Pair<Long, Long> {
@@ -812,32 +808,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun goNext() {
-        if (!canGoNext()) return
-        val active = isPlaying || inGap
-        loadAyah(index + 1, play = active)
+    // Positions used by the two card pagers: ayahs sideways, sources up and down.
+    fun isSurahSource(): Boolean = currentSurah != null
+
+    fun sourceCount(): Int = if (currentSurah != null) repo.surahs.size else repo.ayahItems.size
+
+    fun sourcePosition(): Int = if (currentSurah != null) {
+        repo.surahs.indexOfFirst { it.surah == currentSurah }
+    } else {
+        repo.ayahItems.indexOfFirst { it.id == currentItemId }
+    }.coerceAtLeast(0)
+
+    fun sourceFirstAyah(position: Int): Ayah? = sourceNeighbor(position - sourcePosition())
+
+    fun openSourceAt(position: Int) {
+        val step = position - sourcePosition()
+        if (step != 0) stepSource(step)
     }
 
-    fun goPrev() {
-        if (!canGoPrev()) return
-        val active = isPlaying || inGap
-        loadAyah(index - 1, play = active)
-    }
+    fun firstIndex(): Int = if (basmalaForCurrent() != null) -1 else 0
 
-    // Open the next/previous surah or Ayah item from inside the player, from
-    // its saved position, without changing the back target.
-    fun goNextSource() = stepSource(1)
+    fun ayahAt(i: Int): Ayah? = unitAt(i)
 
-    fun goPrevSource() = stepSource(-1)
-
-    // Preview of the next/previous ayah and of the first piece of the next/previous
-    // source, used by the scrolling cards.
-    fun nextAyahPreview(): Ayah? = if (index < ayahs.lastIndex) ayahs[index + 1] else null
-
-    fun prevAyahPreview(): Ayah? = when {
-        index > 0 -> ayahs[index - 1]
-        index == 0 -> basmalaForCurrent()
-        else -> null
+    fun goToAyah(i: Int) {
+        if (i == index || i < firstIndex() || i > ayahs.lastIndex) return
+        loadAyah(i, play = isPlaying || inGap)
     }
 
     private fun sourceNeighbor(step: Int): Ayah? {
@@ -857,10 +852,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val item = list.getOrNull(i + step) ?: return null
         return item.ayahs.firstOrNull()
     }
-
-    fun nextSourceAyahPreview(): Ayah? = sourceNeighbor(1)
-
-    fun prevSourceAyahPreview(): Ayah? = sourceNeighbor(-1)
 
     // Returns true when another source was opened.
     private fun stepSource(step: Int, play: Boolean = isPlaying || inGap): Boolean {

@@ -118,7 +118,7 @@ class PlaybackService : Service() {
             setInt(R.id.play, "setBackgroundResource",
                 if (dark) R.drawable.notif_slot_end_dark else R.drawable.notif_slot_end_light)
             setInt(R.id.close_icon, "setBackgroundResource",
-                if (dark) R.drawable.notif_close_dark else R.drawable.notif_close_light)
+                if (dark) R.drawable.notif_circle_dark else R.drawable.notif_circle_light)
             setInt(R.id.close_icon, "setColorFilter", danger)
             setInt(R.id.play_icon, "setBackgroundResource",
                 if (dark) R.drawable.notif_circle_dark else R.drawable.notif_circle_light)

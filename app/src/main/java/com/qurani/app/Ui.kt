@@ -2,10 +2,19 @@
 
 package com.qurani.app
 
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.key
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.gestures.animateScrollBy
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -50,7 +59,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -60,7 +68,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -85,7 +92,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.abs
@@ -1438,7 +1444,6 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     var moreOpen by remember { mutableStateOf(false) }
     var pendingPlayerDone by remember { mutableStateOf<String?>(null) }
     val slowed = vm.speed < 0.99f
-    val gestureScope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(Cream)) {
         // The title is the row text of the opened item only.
@@ -1456,195 +1461,57 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                         lineHeight = with(density) { 45.6f.dp.toSp() },
                     )
                 }
-                val gapPx = with(density) { Pad.toPx() }
-                val strideX = constraints.maxWidth + gapPx
-                val strideY = constraints.maxHeight + gapPx
-                val ayah = vm.currentAyah()
-                val dragX = remember { Animatable(0f) }
-                val dragY = remember { Animatable(0f) }
-                var dragAxis by remember { mutableStateOf(0) }
-
-                val nextAyah = vm.nextAyahPreview()
-                val prevAyah = vm.prevAyahPreview()
-                val nextSource = vm.nextSourceAyahPreview()
-                val prevSource = vm.prevSourceAyahPreview()
-
-                if (dragAxis == 1) {
-                    if (prevAyah != null) {
-                        AyahCardBody(
-                            ayah = prevAyah,
-                            activeWord = -1,
-                            style = ayahStyle,
-                            showPaused = false,
-                            modifier = Modifier.fillMaxSize().graphicsLayer {
-                                translationX = strideX + dragX.value
-                                translationY = dragY.value
-                            },
-                        )
-                    }
-                    if (nextAyah != null) {
-                        AyahCardBody(
-                            ayah = nextAyah,
-                            activeWord = -1,
-                            style = ayahStyle,
-                            showPaused = false,
-                            modifier = Modifier.fillMaxSize().graphicsLayer {
-                                translationX = -strideX + dragX.value
-                                translationY = dragY.value
-                            },
-                        )
-                    }
-                } else if (dragAxis == 2) {
-                    if (prevSource != null) {
-                        AyahCardBody(
-                            ayah = prevSource,
-                            activeWord = -1,
-                            style = ayahStyle,
-                            showPaused = false,
-                            modifier = Modifier.fillMaxSize().graphicsLayer {
-                                translationX = dragX.value
-                                translationY = -strideY + dragY.value
-                            },
-                        )
-                    }
-                    if (nextSource != null) {
-                        AyahCardBody(
-                            ayah = nextSource,
-                            activeWord = -1,
-                            style = ayahStyle,
-                            showPaused = false,
-                            modifier = Modifier.fillMaxSize().graphicsLayer {
-                                translationX = dragX.value
-                                translationY = strideY + dragY.value
-                            },
-                        )
-                    }
-                }
-
-                AyahCardBody(
-                    ayah = ayah,
-                    activeWord = vm.wordIndex,
-                    style = ayahStyle,
-                    showPaused = ayah != null && !vm.isPlaying && !vm.inGap,
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        translationX = dragX.value
-                        translationY = dragY.value
-                    },
-                )
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(vm) {
                             val touchSlop = viewConfiguration.touchSlop
-                            val threshold = 48.dp.toPx()
                             val tapDelayMs = 256L
                             val bandPx = 128.dp.toPx()
                             val dividerPx = 2.dp.toPx()
-                            val gapPx = Pad.toPx()
                             awaitEachGesture {
-                                gestureScope.launch { dragX.snapTo(0f) }
-                                gestureScope.launch { dragY.snapTo(0f) }
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                val startX = down.position.x
-                                val startY = down.position.y
                                 val topZone = (size.height - bandPx - dividerPx * 2) / 2f
                                 val bandTop = topZone + dividerPx
                                 val bandBottom = bandTop + bandPx
                                 val onText = down.position.y in bandTop..bandBottom
-                                var outcome = 0
-                                var axis = 0
-                                var lastDx = 0f
-                                var lastDy = 0f
+                                var swiped = false
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null || !change.pressed) break
-                                    lastDx = change.position.x - startX
-                                    lastDy = change.position.y - startY
-                                    if (outcome == 0 && (abs(lastDx) > touchSlop || abs(lastDy) > touchSlop)) {
-                                        outcome = 1
-                                        axis = if (abs(lastDx) >= abs(lastDy)) 1 else 2
-                                        dragAxis = axis
-                                    }
-                                    if (outcome == 1) {
-                                        if (axis == 1) {
-                                            val allowed = if (lastDx > 0) vm.canGoNext() else vm.canGoPrev()
-                                            val tx = if (allowed) lastDx else lastDx * 0.2f
-                                            gestureScope.launch { dragX.snapTo(tx) }
-                                            gestureScope.launch { dragY.snapTo(0f) }
-                                        } else {
-                                            val allowed = if (lastDy < 0) vm.nextSourceAyahPreview() != null
-                                            else vm.prevSourceAyahPreview() != null
-                                            val ty = if (allowed) lastDy else lastDy * 0.2f
-                                            gestureScope.launch { dragY.snapTo(ty) }
-                                            gestureScope.launch { dragX.snapTo(0f) }
-                                        }
-                                    }
+                                    if (change == null) break
+                                    // The pagers consume swipes; only clean taps are handled here.
+                                    if (change.isConsumed ||
+                                        (change.position - down.position).getDistance() > touchSlop
+                                    ) swiped = true
+                                    if (!change.pressed) break
                                 }
-                                if (outcome == 0) {
-                                    if (onText) {
-                                        // On the ayah band: one tap repeats the ayah,
-                                        // two taps in a row restart the source.
-                                        val second = withTimeoutOrNull(tapDelayMs) {
-                                            awaitFirstDown(requireUnconsumed = false)
-                                        }
-                                        if (second != null) {
-                                            vm.restartSource()
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                if (event.changes.none { it.pressed }) break
-                                            }
-                                        } else {
-                                            vm.repeatCurrentAyah()
+                                if (swiped) return@awaitEachGesture
+                                if (onText) {
+                                    // On the ayah band: one tap repeats the ayah,
+                                    // two taps in a row restart the source.
+                                    val second = withTimeoutOrNull(tapDelayMs) {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                    }
+                                    if (second != null) {
+                                        vm.restartSource()
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            if (event.changes.none { it.pressed }) break
                                         }
                                     } else {
-                                        // Outside the band: one tap toggles play/pause.
-                                        vm.togglePlay()
+                                        vm.repeatCurrentAyah()
                                     }
                                 } else {
-                                    val strideX = size.width + gapPx
-                                    val strideY = size.height + gapPx
-                                    if (axis == 1) {
-                                        gestureScope.launch {
-                                            when {
-                                                lastDx > threshold && vm.canGoNext() -> {
-                                                    dragX.animateTo(strideX, tween(200))
-                                                    vm.goNext()
-                                                    dragX.snapTo(0f)
-                                                }
-                                                lastDx < -threshold && vm.canGoPrev() -> {
-                                                    dragX.animateTo(-strideX, tween(200))
-                                                    vm.goPrev()
-                                                    dragX.snapTo(0f)
-                                                }
-                                                else -> dragX.animateTo(0f, tween(180))
-                                            }
-                                        }
-                                        gestureScope.launch { dragY.snapTo(0f) }
-                                    } else if (axis == 2) {
-                                        gestureScope.launch {
-                                            when {
-                                                lastDy < -threshold && vm.nextSourceAyahPreview() != null -> {
-                                                    dragY.animateTo(-strideY, tween(200))
-                                                    vm.goNextSource()
-                                                    dragY.snapTo(0f)
-                                                }
-                                                lastDy > threshold && vm.prevSourceAyahPreview() != null -> {
-                                                    dragY.animateTo(strideY, tween(200))
-                                                    vm.goPrevSource()
-                                                    dragY.snapTo(0f)
-                                                }
-                                                else -> dragY.animateTo(0f, tween(180))
-                                            }
-                                        }
-                                        gestureScope.launch { dragX.snapTo(0f) }
-                                    }
-                                    dragAxis = 0
+                                    // Outside the band: one tap toggles play/pause.
+                                    vm.togglePlay()
                                 }
                             }
                         },
-                )
+                ) {
+                    AyahPagers(vm, ayahStyle)
+                }
             }
         }
 
@@ -1824,6 +1691,107 @@ private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int, 
         start = best + 1
     }
     return parts
+}
+
+// Sources scroll up and down; the ayahs of the open source scroll sideways.
+@Composable
+private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
+    key(vm.isSurahSource()) {
+        val count = vm.sourceCount()
+        val position = vm.sourcePosition()
+        val state = remember { PagerState(currentPage = position) { count } }
+        SyncPager(state, position, vm::openSourceAt)
+        // The card being left keeps the ayah it was showing until it is off screen.
+        val last = remember { arrayOfNulls<Pair<Int, Ayah?>>(1) }
+        val ayah = vm.currentAyah()
+        SideEffect {
+            if (state.currentPage == position && !state.isScrollInProgress) last[0] = position to ayah
+        }
+        VerticalPager(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            pageSpacing = Pad,
+        ) { page ->
+            if (page == position) {
+                SourcePager(vm, position, style)
+            } else {
+                val left = last[0]
+                AyahCardBody(
+                    ayah = if (left != null && left.first == page) left.second else vm.sourceFirstAyah(page),
+                    activeWord = -1,
+                    style = style,
+                    showPaused = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
+    val first = vm.firstIndex()
+    val count = vm.ayahs.size - first
+    val target = (vm.index - first).coerceIn(0, (count - 1).coerceAtLeast(0))
+    // Not saveable: a source opened again starts from its current ayah.
+    val state = remember(source) { PagerState(currentPage = target) { count } }
+    SyncPager(state, target) { page -> vm.goToAyah(page + first) }
+    HorizontalPager(
+        state = state,
+        modifier = Modifier.fillMaxSize(),
+        pageSpacing = Pad,
+    ) { page ->
+        val current = page == target
+        AyahCardBody(
+            ayah = if (current) vm.currentAyah() else vm.ayahAt(page + first),
+            activeWord = if (current) vm.wordIndex else -1,
+            style = style,
+            showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+// Keeps a pager and the player on the same page, in both directions.
+@Composable
+private fun SyncPager(state: PagerState, target: Int, onSwiped: (Int) -> Unit) {
+    val latestTarget by rememberUpdatedState(target)
+    val latestSwiped by rememberUpdatedState(onSwiped)
+    // Page where the finger started dragging, or -1.
+    val dragFrom = remember(state) { intArrayOf(-1) }
+
+    LaunchedEffect(state) {
+        state.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start && dragFrom[0] < 0) dragFrom[0] = state.currentPage
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress }.collect { moving ->
+            val from = dragFrom[0]
+            if (!moving && from >= 0) {
+                dragFrom[0] = -1
+                if (state.currentPage != from) latestSwiped(state.currentPage)
+                else glideTo(state, latestTarget)
+            }
+        }
+    }
+    LaunchedEffect(state, target) {
+        if (dragFrom[0] < 0) glideTo(state, target)
+    }
+}
+
+// Scrolls through every card up to the page, in a short fixed time.
+private suspend fun glideTo(state: PagerState, page: Int) {
+    val pages = page - state.currentPage - state.currentPageOffsetFraction
+    if (pages == 0f) return
+    val stride = state.layoutInfo.pageSize + state.layoutInfo.pageSpacing
+    try {
+        if (stride > 0) state.animateScrollBy(pages * stride, tween(if (abs(pages) > 1.5f) 512 else 256))
+        state.scrollToPage(page)
+    } catch (e: CancellationException) {
+        // A finger took over the scroll; keep the caller running.
+        currentCoroutineContext().ensureActive()
+    }
 }
 
 // One full ayah card: top empty zone, fixed two-line text band and bottom empty
