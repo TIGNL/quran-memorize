@@ -5,7 +5,9 @@ package com.qurani.app
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,8 +56,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -1102,12 +1106,7 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
         TopBar(
             title = "مدة التوقف بين الآيات",
             onBack = vm::navigateBack,
-            rightSlot = {
-                // The thumb must move to the right when it is on.
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    CompactToggle(checked = vm.gapEnabled, onToggle = { vm.updateGapEnabled(!vm.gapEnabled) })
-                }
-            },
+            rightSlot = { IconTapButton(R.drawable.ic_home, "الرئيسية", vm::goHome) },
         )
         Column(
             modifier = Modifier.fillMaxSize().padding(Pad),
@@ -1445,38 +1444,90 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             onBack = vm::leavePlayer,
             rightSlot = { IconTapButton(R.drawable.ic_home, "الرئيسية", vm::homeFromPlayer) },
         )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = Pad, end = Pad, top = Pad, bottom = Pad)
-                .clip(RoundedCornerShape(Radius))
-                .background(CardWhite),
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val ayah = vm.currentAyah()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(Pad)) {
+            BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val density = LocalDensity.current
-                val padPx = with(density) { Pad.toPx() }
-                val availW = constraints.maxWidth - (padPx * 2).toInt()
-                val availH = constraints.maxHeight - (padPx * 2).toInt()
-                val measurer = rememberTextMeasurer()
-                val parts = remember(ayah?.text, availW) {
-                    if (ayah == null || availW <= 0) emptyList() else splitAyahParts(measurer, ayah.text, availW)
+                val ayahStyle = remember(density) {
+                    AyahTextStyle.copy(
+                        fontSize = with(density) { 24.dp.toSp() },
+                        lineHeight = with(density) { 45.6f.dp.toSp() },
+                    )
                 }
-                val words = remember(ayah?.text) { ayah?.text?.split(' ') ?: emptyList() }
-                val activeWord =
-                    if (ayah != null && ayah.words.size == words.size && vm.wordIndex in words.indices) vm.wordIndex else -1
-                val partIndex = if (activeWord >= 0) parts.indexOfFirst { activeWord in it }.coerceAtLeast(0) else 0
-                val part = parts.getOrNull(partIndex)
-                val partText = if (part != null) words.subList(part.first, part.last + 1).joinToString(" ") else ""
-                val activeLocal = if (part != null && activeWord >= 0) activeWord - part.first else -1
-                val rects = remember(partText, availW, availH, padPx) {
-                    ayahLineRects(measurer, partText, availW, availH, padPx)
+                val gapPx = with(density) { Pad.toPx() }
+                val strideX = constraints.maxWidth + gapPx
+                val strideY = constraints.maxHeight + gapPx
+                val ayah = vm.currentAyah()
+                val dragX = remember { Animatable(0f) }
+                val dragY = remember { Animatable(0f) }
+                var dragAxis by remember { mutableStateOf(0) }
+
+                val nextAyah = vm.nextAyahPreview()
+                val prevAyah = vm.prevAyahPreview()
+                val nextSource = vm.nextSourceAyahPreview()
+                val prevSource = vm.prevSourceAyahPreview()
+
+                if (dragAxis == 1) {
+                    if (prevAyah != null) {
+                        AyahCardBody(
+                            ayah = prevAyah,
+                            activeWord = -1,
+                            style = ayahStyle,
+                            showPaused = false,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                translationX = strideX + dragX.value
+                                translationY = dragY.value
+                            },
+                        )
+                    }
+                    if (nextAyah != null) {
+                        AyahCardBody(
+                            ayah = nextAyah,
+                            activeWord = -1,
+                            style = ayahStyle,
+                            showPaused = false,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                translationX = -strideX + dragX.value
+                                translationY = dragY.value
+                            },
+                        )
+                    }
+                } else if (dragAxis == 2) {
+                    if (prevSource != null) {
+                        AyahCardBody(
+                            ayah = prevSource,
+                            activeWord = -1,
+                            style = ayahStyle,
+                            showPaused = false,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                translationX = dragX.value
+                                translationY = -strideY + dragY.value
+                            },
+                        )
+                    }
+                    if (nextSource != null) {
+                        AyahCardBody(
+                            ayah = nextSource,
+                            activeWord = -1,
+                            style = ayahStyle,
+                            showPaused = false,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                translationX = dragX.value
+                                translationY = strideY + dragY.value
+                            },
+                        )
+                    }
                 }
-                val rectsState = rememberUpdatedState(rects)
+
+                AyahCardBody(
+                    ayah = ayah,
+                    activeWord = vm.wordIndex,
+                    style = ayahStyle,
+                    showPaused = ayah != null && !vm.isPlaying && !vm.inGap,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        translationX = dragX.value
+                        translationY = dragY.value
+                    },
+                )
 
                 Box(
                     modifier = Modifier
@@ -1484,30 +1535,51 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                         .pointerInput(vm) {
                             val touchSlop = viewConfiguration.touchSlop
                             val threshold = 48.dp.toPx()
-                            val tapDelayMs = 128L
+                            val tapDelayMs = 256L
+                            val bandPx = 128.dp.toPx()
+                            val dividerPx = 2.dp.toPx()
+                            val gapPx = Pad.toPx()
                             awaitEachGesture {
+                                dragX.snapTo(0f)
+                                dragY.snapTo(0f)
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val startX = down.position.x
                                 val startY = down.position.y
-                                val onText = rectsState.value.any { it.contains(down.position) }
-                                var endX = startX
-                                var endY = startY
-                                // 0 = tap, 1 = drag.
+                                val topZone = (size.height - bandPx - dividerPx * 2) / 2f
+                                val bandTop = topZone + dividerPx
+                                val bandBottom = bandTop + bandPx
+                                val onText = down.position.y in bandTop..bandBottom
                                 var outcome = 0
+                                var axis = 0
+                                var lastDx = 0f
+                                var lastDy = 0f
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id }
                                     if (change == null || !change.pressed) break
-                                    endX = change.position.x
-                                    endY = change.position.y
-                                    if (abs(endX - startX) > touchSlop || abs(endY - startY) > touchSlop) {
+                                    lastDx = change.position.x - startX
+                                    lastDy = change.position.y - startY
+                                    if (outcome == 0 && (abs(lastDx) > touchSlop || abs(lastDy) > touchSlop)) {
                                         outcome = 1
-                                        break
+                                        axis = if (abs(lastDx) >= abs(lastDy)) 1 else 2
+                                        dragAxis = axis
+                                    }
+                                    if (outcome == 1) {
+                                        if (axis == 1) {
+                                            val allowed = if (lastDx > 0) vm.canGoNext() else vm.canGoPrev()
+                                            dragX.snapTo(if (allowed) lastDx else lastDx * 0.2f)
+                                            dragY.snapTo(0f)
+                                        } else {
+                                            val allowed = if (lastDy < 0) vm.nextSourceAyahPreview() != null
+                                            else vm.prevSourceAyahPreview() != null
+                                            dragY.snapTo(if (allowed) lastDy else lastDy * 0.2f)
+                                            dragX.snapTo(0f)
+                                        }
                                     }
                                 }
                                 if (outcome == 0) {
                                     if (onText) {
-                                        // On the ayah text: one tap repeats the ayah,
+                                        // On the ayah band: one tap repeats the ayah,
                                         // two taps in a row restart the source.
                                         val second = withTimeoutOrNull(tapDelayMs) {
                                             awaitFirstDown(requireUnconsumed = false)
@@ -1522,58 +1594,48 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                             vm.repeatCurrentAyah()
                                         }
                                     } else {
-                                        // Outside the text: one tap toggles play/pause.
+                                        // Outside the band: one tap toggles play/pause.
                                         vm.togglePlay()
                                     }
                                 } else {
-                                    // Finish the drag, then use its direction at release.
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                        if (change == null || !change.pressed) break
-                                        endX = change.position.x
-                                        endY = change.position.y
+                                    val strideX = size.width + gapPx
+                                    val strideY = size.height + gapPx
+                                    if (axis == 1) {
+                                        when {
+                                            lastDx > threshold && vm.canGoNext() -> {
+                                                dragX.animateTo(strideX, tween(200))
+                                                vm.goNext()
+                                                dragX.snapTo(0f)
+                                            }
+                                            lastDx < -threshold && vm.canGoPrev() -> {
+                                                dragX.animateTo(-strideX, tween(200))
+                                                vm.goPrev()
+                                                dragX.snapTo(0f)
+                                            }
+                                            else -> dragX.animateTo(0f, tween(180))
+                                        }
+                                        dragY.snapTo(0f)
+                                    } else if (axis == 2) {
+                                        when {
+                                            lastDy < -threshold && vm.nextSourceAyahPreview() != null -> {
+                                                dragY.animateTo(-strideY, tween(200))
+                                                vm.goNextSource()
+                                                dragY.snapTo(0f)
+                                            }
+                                            lastDy > threshold && vm.prevSourceAyahPreview() != null -> {
+                                                dragY.animateTo(strideY, tween(200))
+                                                vm.goPrevSource()
+                                                dragY.snapTo(0f)
+                                            }
+                                            else -> dragY.animateTo(0f, tween(180))
+                                        }
+                                        dragX.snapTo(0f)
                                     }
-                                    val dx = endX - startX
-                                    val dy = endY - startY
-                                    if (abs(dx) >= abs(dy)) {
-                                        // Right swipe shows the next piece, left swipe the previous one.
-                                        if (dx > threshold) vm.goNext()
-                                        else if (dx < -threshold) vm.goPrev()
-                                    } else {
-                                        // Up swipe opens the next surah/item, down swipe the previous one.
-                                        if (dy < -threshold) vm.goNextSource()
-                                        else if (dy > threshold) vm.goPrevSource()
-                                    }
+                                    dragAxis = 0
                                 }
                             }
-                        }
-                        .padding(Pad),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (ayah != null) {
-                        AyahText(
-                            partText = partText,
-                            activeLocal = activeLocal,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    // Paused: the play icon in a 192 circle with a 128 icon in the middle.
-                    if (ayah != null && !vm.isPlaying && !vm.inGap) {
-                        Box(
-                            modifier = Modifier.size(192.dp).clip(CircleShape).background(PrimarySoft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_play),
-                                contentDescription = "تشغيل",
-                                tint = PrimaryText,
-                                modifier = Modifier.size(128.dp),
-                            )
-                        }
-                    }
-                }
-
+                        },
+                )
             }
         }
 
@@ -1586,7 +1648,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     .background(CardWhite),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // RTL order from the right: more, read-along, speed, repeat ayah, sequential.
+                // RTL order from the right: more, speed, read-along, repeat ayah, sequential.
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     CircleButton(
                         icon = R.drawable.ic_more,
@@ -1598,11 +1660,11 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 }
                 BarDivider()
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    ReadAlongButton(active = vm.readAlong, onClick = vm::toggleReadAlong)
+                    SpeedButton(slow = slowed, onClick = vm::toggleSpeed)
                 }
                 BarDivider()
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    SpeedButton(slow = slowed, onClick = vm::toggleSpeed)
+                    ReadAlongButton(active = vm.readAlong, onClick = vm::toggleReadAlong)
                 }
                 BarDivider()
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -1671,14 +1733,14 @@ private fun PlayerScreen(vm: PlayerViewModel) {
     }
 }
 
-// Speed button: light when 1x, darker active background when 0.75x.
+// Speed button: one background for both speeds.
 @Composable
 private fun SpeedButton(slow: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(ButtonSize)
             .clip(CircleShape)
-            .background(if (slow) PrimaryMid else PrimarySoft)
+            .background(PrimarySoft)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1724,8 +1786,8 @@ private fun RepeatLetterButton(
     }
 }
 
-// Split the ayah text into parts at whole words; every part fits two lines at 32sp.
-private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int): List<IntRange> {
+// Split the ayah text into parts at whole words; every part fits two lines.
+private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int, style: TextStyle): List<IntRange> {
     val words = text.split(' ')
     if (words.isEmpty()) return emptyList()
     val parts = mutableListOf<IntRange>()
@@ -1739,7 +1801,7 @@ private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int):
             val candidate = words.subList(start, mid + 1).joinToString(" ")
             val lines = measurer.measure(
                 text = AnnotatedString(candidate),
-                style = AyahTextStyle,
+                style = style,
                 constraints = Constraints(maxWidth = maxWidth.coerceAtLeast(1)),
             ).lineCount
             if (lines <= 2) {
@@ -1755,65 +1817,84 @@ private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int):
     return parts
 }
 
-// Full-width bands of the shown part's lines in card coordinates, from one card
-// side to the other. A tap on a band repeats the ayah; the area above and below
-// the lines is for the other shortcuts.
-private fun ayahLineRects(
-    measurer: TextMeasurer,
-    text: String,
-    availWidth: Int,
-    availHeight: Int,
-    padPx: Float,
-): List<Rect> {
-    if (text.isEmpty() || availWidth <= 0) return emptyList()
-    val result = measurer.measure(
-        text = AnnotatedString(text),
-        style = AyahTextStyle,
-        constraints = Constraints(minWidth = availWidth, maxWidth = availWidth),
-    )
-    val top = padPx + (availHeight - result.size.height) / 2f
-    val rects = ArrayList<Rect>(result.lineCount)
-    val cardWidth = (availWidth + padPx * 2).toFloat()
-    for (i in 0 until result.lineCount) {
-        rects.add(
-            Rect(
-                left = 0f,
-                top = top + result.getLineTop(i),
-                right = cardWidth,
-                bottom = top + result.getLineBottom(i),
-            )
-        )
-    }
-    return rects
-}
-
-// One ayah part of King Fahd words with the word being recited highlighted.
+// One full ayah card: top empty zone, fixed two-line text band and bottom empty
+// zone, separated by real background-coloured gaps.
 @Composable
-private fun AyahText(partText: String, activeLocal: Int, modifier: Modifier) {
+private fun AyahCardBody(
+    ayah: Ayah?,
+    activeWord: Int,
+    style: TextStyle,
+    showPaused: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
     val highlight = WordHighlight
     val ink = Ink
-    val text = remember(partText, activeLocal, highlight, ink) {
-        val parts = partText.split(' ')
-        buildAnnotatedString {
-            for (i in parts.indices) {
-                if (i > 0) append(' ')
-                if (i == activeLocal) {
-                    withStyle(SpanStyle(background = highlight, color = ink)) { append(parts[i]) }
-                } else {
-                    append(parts[i])
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(RoundedCornerShape(Radius))
+            .background(CardWhite),
+    ) {
+        val padPx = with(density) { Pad.toPx() }
+        val availW = constraints.maxWidth - (padPx * 2).toInt()
+        val measurer = rememberTextMeasurer()
+        val words = remember(ayah?.text) { ayah?.text?.split(' ') ?: emptyList() }
+        val parts = remember(ayah?.text, availW, style) {
+            if (ayah == null || availW <= 0) emptyList() else splitAyahParts(measurer, ayah.text, availW, style)
+        }
+        val active = if (ayah != null && ayah.words.size == words.size && activeWord in words.indices) activeWord else -1
+        val partIndex = if (active >= 0) parts.indexOfFirst { active in it }.coerceAtLeast(0) else 0
+        val part = parts.getOrNull(partIndex)
+        val partText = if (part != null) words.subList(part.first, part.last + 1).joinToString(" ") else ""
+        val activeLocal = if (part != null && active >= 0) active - part.first else -1
+        val annotated = remember(partText, activeLocal, highlight, ink) {
+            buildAnnotatedString {
+                val partsWords = partText.split(' ')
+                for (i in partsWords.indices) {
+                    if (i > 0) append(' ')
+                    if (i == activeLocal) {
+                        withStyle(SpanStyle(background = highlight, color = ink)) { append(partsWords[i]) }
+                    } else {
+                        append(partsWords[i])
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(Divider).background(Cream))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(128.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (ayah != null) {
+                        Text(
+                            text = annotated,
+                            style = style.copy(color = ink),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Pad),
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(Divider).background(Cream))
+                Box(Modifier.weight(1f).fillMaxWidth())
+            }
+            if (showPaused) {
+                Box(
+                    modifier = Modifier.align(Alignment.Center).size(192.dp).clip(CircleShape).background(PrimarySoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_play),
+                        contentDescription = "تشغيل",
+                        tint = PrimaryText,
+                        modifier = Modifier.size(128.dp),
+                    )
                 }
             }
         }
     }
-    Text(
-        text = text,
-        fontFamily = AmiriQuran,
-        fontSize = AyahFontSize,
-        lineHeight = AyahFontSize * 1.9f,
-        color = Ink,
-        textAlign = TextAlign.Center,
-        modifier = modifier,
-    )
 }
 
 @Composable

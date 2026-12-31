@@ -60,7 +60,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val PREVIEW_PIECES = 2
         const val PREF_SAVED = "saved"
         const val PREF_DONE = "done"
-        const val PREF_GAP_ENABLED = "gap_enabled"
         const val PREF_GAP_MODE = "gap_mode"
         private const val PREF_THEME = "theme_mode"
         const val GAP_AYAH = 0
@@ -111,8 +110,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     // Settings: pause between ayahs.
-    var gapEnabled by mutableStateOf(prefs.getBoolean(PREF_GAP_ENABLED, true))
-        private set
     var gapMode by mutableStateOf(prefs.getInt(PREF_GAP_MODE, GAP_AYAH))
         private set
 
@@ -128,10 +125,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     val gapSummary: String
-        get() = when {
-            !gapEnabled -> "موقوفة"
-            gapMode == GAP_QUARTER -> "مدة الآية وربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
-            gapMode == GAP_HALF -> "مدة الآية ونصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+        get() = when (gapMode) {
+            GAP_QUARTER -> "مدة الآية وربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            GAP_HALF -> "مدة الآية ونصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
             else -> "مدة الآية فقط كفترة توقف بين الآيات للتكرار خلف القارئ"
         }
 
@@ -160,6 +156,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val previewPlayer: ExoPlayer = ExoPlayer.Builder(app).build()
 
     private var gapJob: Job? = null
+    private var gapRemainingMs = 0L
+    private var gapEndAt = 0L
     private var previewLimitJob: Job? = null
     private var wordJob: Job? = null
     private var currentClipStartMs = 0L
@@ -200,6 +198,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             override fun onPlayerError(error: PlaybackException) {
                 gapJob?.cancel()
                 gapJob = null
+                gapRemainingMs = 0L
+                gapEndAt = 0L
                 inGap = false
                 isPlaying = false
                 errorMessage = NETWORK_ERROR
@@ -302,11 +302,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Settings ----------
-
-    fun updateGapEnabled(value: Boolean) {
-        gapEnabled = value
-        prefs.edit().putBoolean(PREF_GAP_ENABLED, value).apply()
-    }
 
     fun updateGapMode(mode: Int) {
         gapMode = mode
@@ -507,6 +502,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openAyahItem(item: AyahItem) {
         finishPreview(resume = false)
+        val same = currentSurah == null && currentItemId == item.id
+        if (same && (isPlaying || inGap)) {
+            // The same ayah item is still active: just return to it at its current place.
+            playerBack = screen
+            screen = Screen.Player
+            return
+        }
         playerBack = screen
         currentSurah = null
         currentSurahAudio = null
@@ -531,6 +533,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopInternal() {
         gapJob?.cancel()
         gapJob = null
+        gapRemainingMs = 0L
+        gapEndAt = 0L
         inGap = false
         isPlaying = false
         stopWordTracking(clear = true)
@@ -623,6 +627,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val a = unitAt(i) ?: return
         gapJob?.cancel()
         gapJob = null
+        gapRemainingMs = 0L
+        gapEndAt = 0L
         inGap = false
         errorMessage = null
         index = i
@@ -662,14 +668,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun startWordTracking() {
         wordJob?.cancel()
         wordJob = null
-        val times = unitAt(index)?.words ?: emptyList()
+        val unit = unitAt(index)
+        val times = unit?.words ?: emptyList()
         if (times.isEmpty() || !isPlaying || inGap) {
             wordIndex = -1
             return
         }
         wordJob = viewModelScope.launch {
             while (isPlaying && !inGap) {
-                val pos = currentClipStartMs + player.currentPosition.coerceAtLeast(0L)
+                val rawPos = player.currentPosition.coerceAtLeast(0L)
+                // Bundled clips (Kursi phrases, basmala) store word times relative to the clip.
+                val pos = if (unit?.hasClip == true) rawPos else currentClipStartMs + rawPos
                 var wi = -1
                 for (k in times.indices) {
                     if (times[k].startMs >= 0 && pos >= times[k].startMs) wi = k
@@ -694,7 +703,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         ayahPlayedMs = played
         // No pause for repetition after the basmala.
         val noGap = index == -1 || unitAt(index)?.noGap == true
-        if (readAlong && gapEnabled && !noGap) {
+        if (readAlong && !noGap) {
             inGap = true
             isPlaying = true
             val gapMs = when (gapMode) {
@@ -702,14 +711,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 GAP_HALF -> played * 3 / 2
                 else -> played
             }.coerceAtLeast(300L)
-            gapJob?.cancel()
-            gapJob = viewModelScope.launch {
-                delay(gapMs)
-                gapJob = null
-                inGap = false
-                advanceAfterEnd()
-            }
+            startGapTimer(gapMs)
         } else {
+            gapRemainingMs = 0L
+            gapEndAt = 0L
+            advanceAfterEnd()
+        }
+    }
+
+    private fun startGapTimer(ms: Long) {
+        gapJob?.cancel()
+        gapEndAt = SystemClock.elapsedRealtime() + ms
+        gapJob = viewModelScope.launch {
+            delay(ms)
+            gapJob = null
+            gapEndAt = 0L
+            gapRemainingMs = 0L
+            inGap = false
             advanceAfterEnd()
         }
     }
@@ -719,17 +737,34 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (repeatAyah) loadAyah(index, play = true) else loadAyah(index + 1, play = true)
         } else if (repeatAyah && ayahs.isNotEmpty()) {
             loadAyah(index, play = true)
-        } else if (sequential && ayahs.isNotEmpty() && stepSource(1, play = true)) {
-            // Continue with the next source in the list.
+        } else if (sequential && ayahs.isNotEmpty()) {
+            // At the end of the list, wrap around to its first source.
+            if (!stepSource(1, play = true) && !openFirstSourceInList()) restartSource()
         } else if (ayahs.isNotEmpty()) {
             // Default: loop the audio from its first piece (the basmala when there is one).
             restartSource()
         } else {
             gapJob?.cancel()
             gapJob = null
+            gapRemainingMs = 0L
+            gapEndAt = 0L
             inGap = false
             isPlaying = false
         }
+    }
+
+    private fun openFirstSourceInList(): Boolean {
+        if (currentSurah != null) {
+            val first = repo.surahs.firstOrNull() ?: return false
+            openSurahInPlayer(first, play = true)
+            return true
+        }
+        if (currentItemId != null) {
+            val first = repo.ayahItems.firstOrNull() ?: return false
+            openAyahItemInPlayer(first, play = true)
+            return true
+        }
+        return false
     }
 
     // Play the source again from its first piece (the basmala when there is one).
@@ -741,11 +776,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun togglePlay() {
         if (ayahs.isEmpty()) return
         if (inGap) {
-            // Stop during the pause after an ayah.
+            // Pause during the pause after an ayah: keep the remaining time.
+            val remaining = (gapEndAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
             gapJob?.cancel()
             gapJob = null
+            gapEndAt = 0L
             inGap = false
             isPlaying = false
+            gapRemainingMs = remaining
             return
         }
         if (isPlaying) {
@@ -753,6 +791,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             clockPause()
             isPlaying = false
             stopWordTracking(clear = false)
+        } else if (gapRemainingMs > 0L) {
+            // Resume the paused gap for its remaining time, then continue normally.
+            val remaining = gapRemainingMs
+            gapRemainingMs = 0L
+            errorMessage = null
+            inGap = true
+            isPlaying = true
+            startGapTimer(remaining)
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
                 restartSource()
@@ -783,6 +829,38 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun goNextSource() = stepSource(1)
 
     fun goPrevSource() = stepSource(-1)
+
+    // Preview of the next/previous ayah and of the first piece of the next/previous
+    // source, used by the scrolling cards.
+    fun nextAyahPreview(): Ayah? = if (index < ayahs.lastIndex) ayahs[index + 1] else null
+
+    fun prevAyahPreview(): Ayah? = when {
+        index > 0 -> ayahs[index - 1]
+        index == 0 -> basmalaForCurrent()
+        else -> null
+    }
+
+    private fun sourceNeighbor(step: Int): Ayah? {
+        val surahNumber = currentSurah
+        if (surahNumber != null) {
+            val list = repo.surahs
+            val i = list.indexOfFirst { it.surah == surahNumber }
+            if (i < 0) return null
+            val s = list.getOrNull(i + step) ?: return null
+            val basmala = if (s.surah != 1) repo.active.basmala else null
+            return basmala ?: s.ayahs.firstOrNull()
+        }
+        val id = currentItemId ?: return null
+        val list = repo.ayahItems
+        val i = list.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        val item = list.getOrNull(i + step) ?: return null
+        return item.ayahs.firstOrNull()
+    }
+
+    fun nextSourceAyahPreview(): Ayah? = sourceNeighbor(1)
+
+    fun prevSourceAyahPreview(): Ayah? = sourceNeighbor(-1)
 
     // Returns true when another source was opened.
     private fun stepSource(step: Int, play: Boolean = isPlaying || inGap): Boolean {
@@ -840,10 +918,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleRepeatAyah() {
         repeatAyah = !repeatAyah
+        if (repeatAyah) sequential = false
     }
 
     fun toggleSequential() {
         sequential = !sequential
+        if (sequential) repeatAyah = false
     }
 
     private fun applySpeed(value: Float) {
@@ -858,12 +938,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleReadAlong() {
         readAlong = !readAlong
-        if (!readAlong && inGap) {
-            // Switching it off during the pause continues playback at once.
-            gapJob?.cancel()
-            gapJob = null
-            inGap = false
-            advanceAfterEnd()
+        if (!readAlong) {
+            if (inGap) {
+                // Switching it off during the pause continues playback at once.
+                gapJob?.cancel()
+                gapJob = null
+                gapRemainingMs = 0L
+                gapEndAt = 0L
+                inGap = false
+                advanceAfterEnd()
+            } else if (gapRemainingMs > 0L) {
+                gapRemainingMs = 0L
+                gapEndAt = 0L
+                advanceAfterEnd()
+            }
         }
     }
 
@@ -925,6 +1013,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (inGap) {
                 gapJob?.cancel()
                 gapJob = null
+                gapRemainingMs = 0L
+                gapEndAt = 0L
                 inGap = false
             } else if (isPlaying) {
                 player.pause()

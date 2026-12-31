@@ -104,20 +104,25 @@ class PlaybackService : Service() {
             else -> night
         }
         val icon = (if (dark) 0xFF8FD49A else 0xFF1B5E20).toInt()
+        val danger = (if (dark) 0xFFF2B8B5 else 0xFFB3261E).toInt()
         val ink = (if (dark) 0xFFE8ECE6 else 0xFF1A1A1A).toInt()
         val playing = model?.isPlaying == true
 
         val views = RemoteViews(packageName, R.layout.notification_player).apply {
-            setInt(R.id.row, "setBackgroundResource",
-                if (dark) R.drawable.notif_row_dark else R.drawable.notif_row_light)
-            for (id in intArrayOf(R.id.close_icon, R.id.play_icon)) {
-                setInt(id, "setBackgroundResource",
-                    if (dark) R.drawable.notif_circle_dark else R.drawable.notif_circle_light)
-                setInt(id, "setColorFilter", icon)
-            }
-            for (id in intArrayOf(R.id.divider_close, R.id.divider_play)) {
-                setInt(id, "setBackgroundColor", (if (dark) 0xFF0E130F else 0xFFF7F3E8).toInt())
-            }
+            // Each slot has its own background; the two 2dp divider views stay
+            // transparent so the notification card shows through as real gaps.
+            setInt(R.id.close, "setBackgroundResource",
+                if (dark) R.drawable.notif_slot_start_dark else R.drawable.notif_slot_start_light)
+            setInt(R.id.title, "setBackgroundResource",
+                if (dark) R.drawable.notif_slot_mid_dark else R.drawable.notif_slot_mid_light)
+            setInt(R.id.play, "setBackgroundResource",
+                if (dark) R.drawable.notif_slot_end_dark else R.drawable.notif_slot_end_light)
+            setInt(R.id.close_icon, "setBackgroundResource",
+                if (dark) R.drawable.notif_close_dark else R.drawable.notif_close_light)
+            setInt(R.id.close_icon, "setColorFilter", danger)
+            setInt(R.id.play_icon, "setBackgroundResource",
+                if (dark) R.drawable.notif_circle_dark else R.drawable.notif_circle_light)
+            setInt(R.id.play_icon, "setColorFilter", icon)
             setImageViewResource(R.id.play_icon,
                 if (playing) R.drawable.ic_pause else R.drawable.ic_play)
             setContentDescription(R.id.play, if (playing) "إيقاف مؤقت" else "تشغيل")

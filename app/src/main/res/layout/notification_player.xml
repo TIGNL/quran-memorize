@@ -4,7 +4,7 @@
     android:layout_height="64dp"
     android:padding="8dp">
 
-    <!-- Left to right: close, play, title. -->
+    <!-- Left to right: close, title, play. Each slot has its own background. -->
     <LinearLayout
         android:id="@+id/row"
         android:layout_width="match_parent"
@@ -32,6 +32,26 @@
             android:layout_width="2dp"
             android:layout_height="48dp" />
 
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingHorizontal="16dp"
+            android:textAlignment="center"
+            android:textDirection="rtl"
+            android:textSize="16dp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/divider_play"
+            android:layout_width="2dp"
+            android:layout_height="48dp" />
+
         <FrameLayout
             android:id="@+id/play"
             android:layout_width="48dp"
@@ -46,24 +66,5 @@
                 android:padding="8dp"
                 android:src="@drawable/ic_play" />
         </FrameLayout>
-
-        <ImageView
-            android:id="@+id/divider_play"
-            android:layout_width="2dp"
-            android:layout_height="48dp" />
-
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="8dp"
-            android:textDirection="rtl"
-            android:textSize="16dp"
-            android:textStyle="bold" />
     </LinearLayout>
 </FrameLayout>
