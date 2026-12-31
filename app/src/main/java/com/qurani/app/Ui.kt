@@ -268,12 +268,14 @@ private fun SheetHandleRow() {
 }
 
 // Row of a sheet: icon in the round button, then the row text.
+// Active rows use the darker active background.
 @Composable
 private fun SheetActionRow(
     text: String,
     @DrawableRes icon: Int,
     tint: Color,
     onClick: () -> Unit,
+    active: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -288,7 +290,7 @@ private fun SheetActionRow(
             modifier = Modifier
                 .size(ButtonSize)
                 .clip(CircleShape)
-                .background(PrimarySoft),
+                .background(if (active) PrimaryMid else PrimarySoft),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -546,13 +548,15 @@ private fun IconTapButton(
     )
 }
 
+// One bookmark icon for both states: dark background when the item is saved
+// (the tap removes it), light background when it is not saved.
 @Composable
 private fun SaveIconButton(saved: Boolean, onClick: () -> Unit) {
     CircleButton(
-        icon = if (saved) R.drawable.ic_bookmark_remove else R.drawable.ic_bookmark,
+        icon = R.drawable.ic_bookmark,
         contentDescription = if (saved) "إزالة من المحفوظات" else "حفظ",
         onClick = onClick,
-        background = PrimarySoft,
+        background = if (saved) PrimaryMid else PrimarySoft,
         tint = PrimaryText,
     )
 }
@@ -942,6 +946,8 @@ private fun ListRow(
     sheet?.let { DescriptionSheet(it) { sheet = null } }
 }
 
+// One check icon for both states: dark background when the item is done
+// (the tap removes it from Done), light background when it is not done.
 @Composable
 private fun DoneIconButton(done: Boolean, onClick: () -> Unit) {
     CircleButton(
@@ -1483,8 +1489,6 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                         .pointerInput(vm) {
                             val touchSlop = viewConfiguration.touchSlop
                             val threshold = 48.dp.toPx()
-                            val longPressMs = 250L
-                            val cornerSize = 72.dp.toPx()
                             val tapDelayMs = 128L
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -1493,57 +1497,23 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                 val onText = rectsState.value.any { it.contains(down.position) }
                                 var endX = startX
                                 var endY = startY
-                                // 0 = long press, 1 = tap, 2 = drag.
+                                // 0 = tap, 1 = drag.
                                 var outcome = 0
-                                withTimeoutOrNull(longPressMs) {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                        if (change == null || !change.pressed) {
-                                            outcome = 1
-                                            break
-                                        }
-                                        endX = change.position.x
-                                        endY = change.position.y
-                                        if (abs(endX - startX) > touchSlop || abs(endY - startY) > touchSlop) {
-                                            outcome = 2
-                                            break
-                                        }
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) break
+                                    endX = change.position.x
+                                    endY = change.position.y
+                                    if (abs(endX - startX) > touchSlop || abs(endY - startY) > touchSlop) {
+                                        outcome = 1
+                                        break
                                     }
                                 }
                                 if (outcome == 0) {
-                                    // Long press anywhere on the ayah card, even over the play
-                                    // icon: hold 0.75 speed and resume playback when paused;
-                                    // a release at a corner pins the speed.
-                                    vm.beginHoldSpeed()
-                                    try {
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                            if (change != null) {
-                                                endX = change.position.x
-                                                endY = change.position.y
-                                            }
-                                            if (change == null || !change.pressed) break
-                                        }
-                                    } finally {
-                                        vm.endHoldSpeed(
-                                            isCorner(
-                                                endX,
-                                                endY,
-                                                this@pointerInput.size.width.toFloat(),
-                                                this@pointerInput.size.height.toFloat(),
-                                                cornerSize,
-                                            )
-                                        )
-                                    }
-                                } else if (outcome == 1) {
                                     if (onText) {
-                                        // Tap on the ayah text: repeat the current ayah.
-                                        vm.repeatCurrentAyah()
-                                    } else {
-                                        // Empty area: a second tap within 128ms restarts the surah;
-                                        // one tap without a second toggles play.
+                                        // On the ayah text: one tap repeats the ayah,
+                                        // two taps in a row restart the source.
                                         val second = withTimeoutOrNull(tapDelayMs) {
                                             awaitFirstDown(requireUnconsumed = false)
                                         }
@@ -1554,8 +1524,11 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                                 if (event.changes.none { it.pressed }) break
                                             }
                                         } else {
-                                            vm.togglePlay()
+                                            vm.repeatCurrentAyah()
                                         }
+                                    } else {
+                                        // Outside the text: one tap toggles play/pause.
+                                        vm.togglePlay()
                                     }
                                 } else {
                                     // Finish the drag, then use its direction at release.
@@ -1606,15 +1579,6 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     }
                 }
 
-                // Small locks in the four corners while the 0.75 hold is active.
-                if (vm.holdingSpeed) {
-                    Box(Modifier.fillMaxSize()) {
-                        SpeedLock(Modifier.align(Alignment.TopStart))
-                        SpeedLock(Modifier.align(Alignment.TopEnd))
-                        SpeedLock(Modifier.align(Alignment.BottomStart))
-                        SpeedLock(Modifier.align(Alignment.BottomEnd))
-                    }
-                }
             }
         }
 
@@ -1627,7 +1591,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     .background(CardWhite),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // RTL order from the right: more, read-along, repeat surah, repeat ayah, sequential.
+                // RTL order from the right: more, read-along, speed, repeat ayah, sequential.
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     CircleButton(
                         icon = R.drawable.ic_more,
@@ -1643,12 +1607,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 }
                 BarDivider()
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    RepeatLetterButton(
-                        letter = "س",
-                        contentDescription = "تكرار السورة باستمرار",
-                        active = vm.repeatSurah,
-                        onClick = vm::toggleRepeatSurah,
-                    )
+                    SpeedButton(slow = slowed, onClick = vm::toggleSpeed)
                 }
                 BarDivider()
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -1679,46 +1638,53 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 val done = vm.currentDone()
                 SheetActionRow(
                     text = if (done) "إزالة من المنجز" else "المنجز",
-                    icon = if (done) R.drawable.ic_check_remove else R.drawable.ic_check,
+                    icon = R.drawable.ic_check,
                     tint = PrimaryText,
                     onClick = {
                         vm.toggleCurrentDone()
                         moreOpen = false
                     },
+                    active = done,
                 )
                 RowDivider()
                 val saved = vm.currentSaved()
                 SheetActionRow(
                     text = if (saved) "إزالة من المحفوظات" else "الحفظ",
-                    icon = if (saved) R.drawable.ic_bookmark_remove else R.drawable.ic_bookmark,
+                    icon = R.drawable.ic_bookmark,
                     tint = PrimaryText,
                     onClick = {
                         vm.toggleCurrentSaved()
                         moreOpen = false
                     },
+                    active = saved,
                 )
             }
         }
     }
 }
 
+// Speed button: light when 1x, darker active background when 0.75x.
 @Composable
-private fun SpeedLock(modifier: Modifier) {
+private fun SpeedButton(slow: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = modifier.padding(Gap).size(32.dp),
+        modifier = Modifier
+            .size(ButtonSize)
+            .clip(CircleShape)
+            .background(if (slow) PrimaryMid else PrimarySoft)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_lock),
-            contentDescription = null,
-            tint = PrimaryText,
-            modifier = Modifier.size(16.dp),
+        Text(
+            text = if (slow) "x0.75" else "x1",
+            color = PrimaryText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
         )
     }
 }
 
-// Repeat button with a small letter inside the icon: "آ" loops the current
-// ayah, "س" loops the whole source from its beginning.
+// Repeat button with the repeat symbol and the letter "آ" in the middle:
+// loops the current ayah.
 @Composable
 private fun RepeatLetterButton(
     letter: String,
@@ -1744,7 +1710,7 @@ private fun RepeatLetterButton(
         Text(
             text = letter,
             color = tint,
-            fontSize = 12.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1811,12 +1777,6 @@ private fun ayahLineRects(
         )
     }
     return rects
-}
-
-private fun isCorner(x: Float, y: Float, width: Float, height: Float, size: Float): Boolean {
-    val nearX = x <= size || x >= width - size
-    val nearY = y <= size || y >= height - size
-    return nearX && nearY
 }
 
 // One ayah part of King Fahd words with the word being recited highlighted.
