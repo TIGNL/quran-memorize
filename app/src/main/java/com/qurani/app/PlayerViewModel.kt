@@ -98,17 +98,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var readAlong by mutableStateOf(true)
         private set
-    // Loop the whole source from its beginning after its last piece.
-    var repeatSurah by mutableStateOf(false)
-        private set
     // Loop the current ayah after it ends.
     var repeatAyah by mutableStateOf(false)
         private set
     // After the last piece of a source, continue with the next source in the list.
     var sequential by mutableStateOf(false)
-        private set
-    // True while the long press on the ayah text is held.
-    var holdingSpeed by mutableStateOf(false)
         private set
     var errorMessage by mutableStateOf<String?>(null)
         private set
@@ -293,7 +287,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun leavePlayer() {
-        endHoldSpeed()
         finishPreview(resume = false)
         if (readAlong) {
             stopInternal()
@@ -734,10 +727,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (repeatAyah) loadAyah(index, play = true) else loadAyah(index + 1, play = true)
         } else if (repeatAyah && ayahs.isNotEmpty()) {
             loadAyah(index, play = true)
-        } else if (repeatSurah && ayahs.isNotEmpty()) {
-            // Loop the source from its first piece (the basmala when there is one).
+        } else if (sequential && ayahs.isNotEmpty() && stepSource(1, play = true)) {
+            // Continue with the next source in the list.
+        } else if (ayahs.isNotEmpty()) {
+            // Default: loop the audio from its first piece (the basmala when there is one).
             restartSource()
-        } else if (!(sequential && ayahs.isNotEmpty() && stepSource(1, play = true))) {
+        } else {
             gapJob?.cancel()
             gapJob = null
             inGap = false
@@ -852,10 +847,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         restartSource()
     }
 
-    fun toggleRepeatSurah() {
-        repeatSurah = !repeatSurah
-    }
-
     fun toggleRepeatAyah() {
         repeatAyah = !repeatAyah
     }
@@ -864,44 +855,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         sequential = !sequential
     }
 
-    private var speedBeforeHold: Float? = null
-
     private fun applySpeed(value: Float) {
         speed = value
         player.setPlaybackParameters(PlaybackParameters(value))
     }
 
-    // Long press anywhere on the ayah card: 0.75 speed while the finger stays
-    // down. A paused player resumes playback at once.
-    fun beginHoldSpeed() {
-        if (speedBeforeHold != null) return
-        speedBeforeHold = speed
-        holdingSpeed = true
-        if (speed > 0.99f) applySpeed(0.75f)
-        if (!isPlaying && !inGap && ayahs.isNotEmpty()) {
-            if (player.playbackState == Player.STATE_ENDED) {
-                restartSource()
-            } else {
-                errorMessage = null
-                clockResume()
-                player.play()
-                isPlaying = true
-                startWordTracking()
-            }
-        }
-    }
-
-    // On release at a corner the speed is pinned: 1 goes to 0.75, and 0.75 goes
-    // back to 1. Anywhere else the speed from before the hold comes back.
-    fun endHoldSpeed(atCorner: Boolean = false) {
-        val previous = speedBeforeHold ?: return
-        speedBeforeHold = null
-        holdingSpeed = false
-        val target = when {
-            atCorner -> if (previous > 0.99f) 0.75f else 1f
-            else -> previous
-        }
-        applySpeed(target)
+    // Speed button: switch between 1 and 0.75.
+    fun toggleSpeed() {
+        applySpeed(if (speed > 0.99f) 0.75f else 1f)
     }
 
     fun toggleReadAlong() {
