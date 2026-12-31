@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
@@ -154,7 +155,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var currentSurahAudio: String? = null
     private var currentItemId: String? = null
     private var playerBack: Screen = Screen.Sections
-    private var resumeOnForeground = false
 
     private val player: ExoPlayer = ExoPlayer.Builder(app).build()
     private val previewPlayer: ExoPlayer = ExoPlayer.Builder(app).build()
@@ -218,9 +218,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         })
 
         refreshDownloads()
+
+        // Keep the notification in step with the player.
+        PlaybackService.vm = this
+        player.setWakeMode(C.WAKE_MODE_NETWORK)
+        viewModelScope.launch {
+            snapshotFlow { listOf(sourceTitle, isPlaying, ayahs.isNotEmpty(), themeMode) }
+                .collect { PlaybackService.sync(app) }
+        }
     }
 
     override fun onCleared() {
+        PlaybackService.vm = null
+        PlaybackService.sync(getApplication())
         gapJob?.cancel()
         previewLimitJob?.cancel()
         player.release()
@@ -288,10 +298,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun leavePlayer() {
         finishPreview(resume = false)
-        if (readAlong) {
-            stopInternal()
-            clearSource()
-        }
         screen = playerBack
     }
 
@@ -494,8 +500,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         currentItemId = null
         sourceTitle = s.name
         ayahs = s.ayahs
-        val saved = prefs.getInt(posKey(s.surah), 0).coerceIn(0, s.ayahs.lastIndex)
-        val start = if (saved == 0 && basmalaForCurrent() != null) -1 else saved
+        val start = if (basmalaForCurrent() != null) -1 else 0
         loadAyah(start, play = true)
         screen = Screen.Player
     }
@@ -532,26 +537,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         player.stop()
     }
 
-    private fun posKey(surah: Int): String = "pos_$surah"
+    // ---------- Notification ----------
 
-    // ---------- Leaving the app ----------
-
-    // Called when the app goes to the background or the screen turns off.
-    fun onAppBackground() {
-        val inPlayer = screen == Screen.Player
-        if (inPlayer && readAlong && (isPlaying || inGap)) {
-            stopInternal()
-            resumeOnForeground = true
-        }
+    // Tapping the title opens the in-app player.
+    fun showPlayer() {
+        if (ayahs.isEmpty() || screen == Screen.Player) return
+        playerBack = screen
+        screen = Screen.Player
     }
 
-    // Called when the app comes back to the foreground.
-    fun onAppForeground() {
-        if (!resumeOnForeground) return
-        resumeOnForeground = false
-        if (screen == Screen.Player && ayahs.isNotEmpty()) {
-            loadAyah(index, play = true)
-        }
+    // The close button stops recitation and removes the notification.
+    fun closeFromNotification() {
+        finishPreview(resume = false)
+        stopInternal()
+        clearSource()
+        if (screen == Screen.Player) screen = playerBack
     }
 
     // ---------- Core playback ----------
@@ -628,7 +628,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         index = i
         val basmala = i == -1
         val surah = if (basmala) null else currentSurah
-        if (surah != null) savePosition(surah, i, play)
         val base = sourceTitle
         title = if (basmala) "$base ${a.text}" else if (surah != null) "$base آ ${a.n}" else base
         ayahPlayedMs = 0L
@@ -679,13 +678,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 delay(WORD_POLL_MS)
             }
         }
-    }
-
-    private fun savePosition(surah: Int, i: Int, started: Boolean) {
-        // When the last ayah starts playing, the surah counts as complete:
-        // the saved position goes back to the first ayah.
-        val value = if (started && i == ayahs.lastIndex) 0 else i.coerceAtLeast(0)
-        prefs.edit().putInt(posKey(surah), value).apply()
     }
 
     private fun clockPause() {
@@ -820,8 +812,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         currentItemId = null
         sourceTitle = s.name
         ayahs = s.ayahs
-        val saved = prefs.getInt(posKey(s.surah), 0).coerceIn(0, s.ayahs.lastIndex)
-        val start = if (saved == 0 && basmalaForCurrent() != null) -1 else saved
+        val start = if (basmalaForCurrent() != null) -1 else 0
         loadAyah(start, play = play)
     }
 

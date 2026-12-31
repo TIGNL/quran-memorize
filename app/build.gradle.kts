@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "com.qurani.app"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 30
         versionCode = 1
         versionName = "1.0"
     }

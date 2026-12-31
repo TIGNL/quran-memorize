@@ -222,6 +222,11 @@ fun QuraniApp(vm: PlayerViewModel) {
             }
         }
         BackHandler(enabled = vm.screen != Screen.Home) { vm.navigateBack() }
+        // While something is loaded, back on the home screen keeps the app alive.
+        val activity = LocalView.current.context as? android.app.Activity
+        BackHandler(enabled = vm.screen == Screen.Home && vm.ayahs.isNotEmpty()) {
+            activity?.moveTaskToBack(true)
+        }
     }
 }
 
@@ -1430,6 +1435,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
         onDispose { view.keepScreenOn = false }
     }
     var moreOpen by remember { mutableStateOf(false) }
+    var pendingPlayerDone by remember { mutableStateOf<String?>(null) }
     val slowed = vm.speed < 0.99f
 
     Column(Modifier.fillMaxSize().background(Cream)) {
@@ -1439,22 +1445,11 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             onBack = vm::leavePlayer,
             rightSlot = { IconTapButton(R.drawable.ic_home, "الرئيسية", vm::homeFromPlayer) },
         )
-        // Pinned 0.75 speed label, above the ayah card.
-        if (slowed) {
-            Box(Modifier.fillMaxWidth().padding(top = Pad), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "x0.75",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Orange,
-                )
-            }
-        }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(start = Pad, end = Pad, top = if (slowed) Gap else Pad, bottom = Pad)
+                .padding(start = Pad, end = Pad, top = Pad, bottom = Pad)
                 .clip(RoundedCornerShape(Radius))
                 .background(CardWhite),
         ) {
@@ -1641,7 +1636,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     icon = R.drawable.ic_check,
                     tint = PrimaryText,
                     onClick = {
-                        vm.toggleCurrentDone()
+                        pendingPlayerDone = vm.currentKey()
                         moreOpen = false
                     },
                     active = done,
@@ -1661,6 +1656,19 @@ private fun PlayerScreen(vm: PlayerViewModel) {
             }
         }
     }
+
+    pendingPlayerDone?.let { key ->
+        val done = vm.isDone(key)
+        ConfirmDialog(
+            title = if (done) "هل تريد إعادة العنصر لقائمته" else doneConfirmTitle(key),
+            description = if (done) null else doneConfirmDescription(key),
+            onConfirm = {
+                if (done) vm.removeDone(key) else vm.addDone(key)
+                pendingPlayerDone = null
+            },
+            onDismiss = { pendingPlayerDone = null },
+        )
+    }
 }
 
 // Speed button: light when 1x, darker active background when 0.75x.
@@ -1676,8 +1684,8 @@ private fun SpeedButton(slow: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = if (slow) "x0.75" else "x1",
-            color = PrimaryText,
-            fontSize = 12.sp,
+            color = if (slow) Orange else PrimaryText,
+            fontSize = if (slow) 12.sp else 20.sp,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1702,7 +1710,7 @@ private fun RepeatLetterButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_repeat),
+            painter = painterResource(R.drawable.ic_cycle),
             contentDescription = contentDescription,
             tint = tint,
             modifier = Modifier.size(IconSize),
@@ -1710,7 +1718,7 @@ private fun RepeatLetterButton(
         Text(
             text = letter,
             color = tint,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
         )
     }

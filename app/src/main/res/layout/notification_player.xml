@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="64dp"
+    android:padding="8dp">
+
+    <!-- Left to right: close, play, title. -->
+    <LinearLayout
+        android:id="@+id/row"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layoutDirection="ltr"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/close"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="8dp"
+            android:contentDescription="إغلاق">
+
+            <ImageView
+                android:id="@+id/close_icon"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:padding="8dp"
+                android:src="@drawable/ic_close" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/divider_close"
+            android:layout_width="2dp"
+            android:layout_height="48dp" />
+
+        <FrameLayout
+            android:id="@+id/play"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="8dp"
+            android:contentDescription="تشغيل">
+
+            <ImageView
+                android:id="@+id/play_icon"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:padding="8dp"
+                android:src="@drawable/ic_play" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/divider_play"
+            android:layout_width="2dp"
+            android:layout_height="48dp" />
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:textDirection="rtl"
+            android:textSize="16dp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</FrameLayout>
