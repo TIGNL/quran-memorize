@@ -2,6 +2,10 @@
 
 package com.qurani.app
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.PointerEventPass
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -1465,6 +1469,29 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        // A swipe toward a side with no card is dropped before the pagers see it.
+                        .pointerInput(vm) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                var blocked: Boolean? = null
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val moved = change.position - down.position
+                                    val touchSlop = viewConfiguration.touchSlop
+                                    if (blocked == null && (abs(moved.x) > touchSlop || abs(moved.y) > touchSlop)) {
+                                        // Right goes to the next ayah, up to the next source.
+                                        blocked = if (abs(moved.x) >= abs(moved.y)) {
+                                            !vm.hasAyahCard(if (moved.x > 0) 1 else -1)
+                                        } else {
+                                            !vm.hasSourceCard(if (moved.y < 0) 1 else -1)
+                                        }
+                                    }
+                                    if (blocked == true) change.consume()
+                                }
+                            }
+                        }
                         .pointerInput(vm) {
                             val touchSlop = viewConfiguration.touchSlop
                             val tapDelayMs = 256L
@@ -1476,7 +1503,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                 val bandTop = topZone + dividerPx
                                 val bandBottom = bandTop + bandPx
                                 val onText = down.position.y in bandTop..bandBottom
-                                var swiped = false
+                                var swiped = down.isConsumed
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id }
@@ -1495,11 +1522,17 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                                         awaitFirstDown(requireUnconsumed = false)
                                     }
                                     if (second != null) {
-                                        vm.restartSource()
+                                        var swipe = second.isConsumed
                                         while (true) {
                                             val event = awaitPointerEvent()
-                                            if (event.changes.none { it.pressed }) break
+                                            val change = event.changes.firstOrNull { it.id == second.id } ?: break
+                                            if (change.isConsumed ||
+                                                (change.position - second.position).getDistance() > touchSlop
+                                            ) swipe = true
+                                            if (!change.pressed) break
                                         }
+                                        // A swipe right after a tap is only a swipe.
+                                        if (!swipe) vm.restartSource()
                                     } else {
                                         vm.repeatCurrentAyah()
                                     }
@@ -1700,7 +1733,7 @@ private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
         val count = vm.sourceCount()
         val position = vm.sourcePosition()
         val state = remember { PagerState(currentPage = position) { count } }
-        SyncPager(state, position, vm::openSourceAt)
+        SyncPager(state, position, vm::holdForSwipe, vm::openSourceAt)
         // The card being left keeps the ayah it was showing until it is off screen.
         val last = remember { arrayOfNulls<Pair<Int, Ayah?>>(1) }
         val ayah = vm.currentAyah()
@@ -1725,7 +1758,20 @@ private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
                 )
             }
         }
+        if (state.isScrollInProgress) TouchBlocker()
     }
+}
+
+// Covers a moving card so that touches do not reach it.
+@Composable
+private fun TouchBlocker() {
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            }
+        },
+    )
 }
 
 @Composable
@@ -1735,7 +1781,7 @@ private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
     val target = (vm.index - first).coerceIn(0, (count - 1).coerceAtLeast(0))
     // Not saveable: a source opened again starts from its current ayah.
     val state = remember(source) { PagerState(currentPage = target) { count } }
-    SyncPager(state, target) { page -> vm.goToAyah(page + first) }
+    SyncPager(state, target, vm::holdForSwipe) { page -> vm.goToAyah(page + first) }
     HorizontalPager(
         state = state,
         modifier = Modifier.fillMaxSize(),
@@ -1750,28 +1796,34 @@ private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
             modifier = Modifier.fillMaxSize(),
         )
     }
+    if (state.isScrollInProgress) TouchBlocker()
 }
 
 // Keeps a pager and the player on the same page, in both directions.
 @Composable
-private fun SyncPager(state: PagerState, target: Int, onSwiped: (Int) -> Unit) {
+private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSettled: (Int) -> Unit) {
     val latestTarget by rememberUpdatedState(target)
-    val latestSwiped by rememberUpdatedState(onSwiped)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val latestSettled by rememberUpdatedState(onSettled)
     // Page where the finger started dragging, or -1.
     val dragFrom = remember(state) { intArrayOf(-1) }
 
     LaunchedEffect(state) {
-        state.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start && dragFrom[0] < 0) dragFrom[0] = state.currentPage
-        }
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.isScrollInProgress }.collect { moving ->
-            val from = dragFrom[0]
-            if (!moving && from >= 0) {
+        state.interactionSource.interactions.collectLatest {
+            if (it is DragInteraction.Start) {
+                if (dragFrom[0] < 0) {
+                    dragFrom[0] = state.currentPage
+                    latestDrag()
+                }
+            } else if (it is DragInteraction.Stop || it is DragInteraction.Cancel) {
+                withFrameNanos { }
+                snapshotFlow { state.isScrollInProgress }.first { moving -> !moving }
                 dragFrom[0] = -1
-                if (state.currentPage != from) latestSwiped(state.currentPage)
-                else glideTo(state, latestTarget)
+                val page = state.currentPage
+                latestSettled(page)
+                // The player may have refused the page; go back to its own.
+                withFrameNanos { }
+                glideTo(state, latestTarget)
             }
         }
     }

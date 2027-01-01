@@ -26,11 +26,17 @@ const RECITERS = [
 // Short surahs (15 ayahs or fewer): name by surah number.
 const SURAH_NAMES = {
   1: 'الفاتحة',
-  91: 'الشمس', 93: 'الضحى', 94: 'الشرح', 95: 'التين', 97: 'القدر', 98: 'البينة',
+  91: 'الشمس', 93: 'الضحى', 94: 'الشرح', 95: 'التين', 97: 'القدر',
   99: 'الزلزلة', 100: 'العاديات', 101: 'القارعة', 102: 'التكاثر', 103: 'العصر',
   104: 'الهمزة', 105: 'الفيل', 106: 'قريش', 107: 'الماعون', 108: 'الكوثر',
   109: 'الكافرون', 110: 'النصر', 111: 'المسد', 112: 'الإخلاص', 113: 'الفلق', 114: 'الناس',
 };
+
+// Order of the short surahs in the app, by their number of letters.
+const SURAH_ORDER = [
+  108, 112, 103, 113, 106, 110, 114, 111, 109, 105, 94,
+  97, 107, 102, 104, 1, 99, 95, 101, 100, 93, 91,
+];
 
 // Ayat al-Kursi (2:255) phrases, each given by its first and last word in
 // 2:255 (King Fahd word list, 1-based). The muallim stops at ten phrases.
@@ -275,8 +281,7 @@ async function buildReciter(reciter) {
 
   const surahs = [];
   let fatihaBasmala = null;
-  for (const key of Object.keys(SURAH_NAMES)) {
-    const surah = Number(key);
+  for (const surah of SURAH_ORDER) {
     const ayahCount = Object.keys(words).filter((k) => k.startsWith(`${surah}:`)).length;
     if (ayahCount === 0) throw new Error(`no text for surah ${surah}`);
     const rows = await fetchAyahTimings(reciter, surah);

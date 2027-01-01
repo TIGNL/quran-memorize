@@ -823,16 +823,38 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSourceAt(position: Int) {
         val step = position - sourcePosition()
-        if (step != 0) stepSource(step)
+        if (step == 0) return releaseSwipe()
+        heldPlaying = false
+        stepSource(step, play = true)
     }
+
+    // Audio stays silent from the start of a swipe until the card settles.
+    private var heldPlaying = false
+
+    fun holdForSwipe() {
+        heldPlaying = isPlaying
+        if (isPlaying) togglePlay()
+    }
+
+    // The card came back: continue only if it was playing before the swipe.
+    fun releaseSwipe() {
+        if (heldPlaying && !isPlaying) togglePlay()
+        heldPlaying = false
+    }
+
+    // Whether there is a card one step away, sideways or up and down.
+    fun hasAyahCard(step: Int): Boolean = index + step in firstIndex()..ayahs.lastIndex
+
+    fun hasSourceCard(step: Int): Boolean = sourcePosition() + step in 0 until sourceCount()
 
     fun firstIndex(): Int = if (basmalaForCurrent() != null) -1 else 0
 
     fun ayahAt(i: Int): Ayah? = unitAt(i)
 
     fun goToAyah(i: Int) {
-        if (i == index || i < firstIndex() || i > ayahs.lastIndex) return
-        loadAyah(i, play = isPlaying || inGap)
+        if (i == index || i < firstIndex() || i > ayahs.lastIndex) return releaseSwipe()
+        heldPlaying = false
+        loadAyah(i, play = true)
     }
 
     private fun sourceNeighbor(step: Int): Ayah? {
