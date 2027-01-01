@@ -2,6 +2,7 @@
 
 package com.qurani.app
 
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.withFrameNanos
@@ -1543,7 +1544,10 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                             }
                         },
                 ) {
-                    AyahPagers(vm, ayahStyle)
+                    // No glow at the ends of the card pagers.
+                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                        AyahPagers(vm, ayahStyle)
+                    }
                 }
             }
         }
@@ -1733,7 +1737,7 @@ private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
         val count = vm.sourceCount()
         val position = vm.sourcePosition()
         val state = remember { PagerState(currentPage = position) { count } }
-        SyncPager(state, position, vm::holdForSwipe, vm::openSourceAt)
+        val rewinding = SyncPager(state, position, vm::holdForSwipe, vm::openSourceAt)
         // The card being left keeps the ayah it was showing until it is off screen.
         val last = remember { arrayOfNulls<Pair<Int, Ayah?>>(1) }
         val ayah = vm.currentAyah()
@@ -1758,7 +1762,7 @@ private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
                 )
             }
         }
-        if (state.isScrollInProgress) TouchBlocker()
+        if (rewinding) TouchBlocker()
     }
 }
 
@@ -1781,27 +1785,30 @@ private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
     val target = (vm.index - first).coerceIn(0, (count - 1).coerceAtLeast(0))
     // Not saveable: a source opened again starts from its current ayah.
     val state = remember(source) { PagerState(currentPage = target) { count } }
-    SyncPager(state, target, vm::holdForSwipe) { page -> vm.goToAyah(page + first) }
-    HorizontalPager(
-        state = state,
-        modifier = Modifier.fillMaxSize(),
-        pageSpacing = Pad,
-    ) { page ->
-        val current = page == target
-        AyahCardBody(
-            ayah = if (current) vm.currentAyah() else vm.ayahAt(page + first),
-            activeWord = if (current) vm.wordIndex else -1,
-            style = style,
-            showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap,
+    val rewinding = SyncPager(state, target, vm::holdForSwipe) { page -> vm.goToAyah(page + first) }
+    Box(Modifier.fillMaxSize()) {
+        HorizontalPager(
+            state = state,
             modifier = Modifier.fillMaxSize(),
-        )
+            pageSpacing = Pad,
+        ) { page ->
+            val current = page == target
+            AyahCardBody(
+                ayah = if (current) vm.currentAyah() else vm.ayahAt(page + first),
+                activeWord = if (current) vm.wordIndex else -1,
+                style = style,
+                showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap && !vm.swiping,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (rewinding) TouchBlocker()
     }
-    if (state.isScrollInProgress) TouchBlocker()
 }
 
 // Keeps a pager and the player on the same page, in both directions.
 @Composable
-private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSettled: (Int) -> Unit) {
+private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSettled: (Int) -> Unit): Boolean {
+    var rewinding by remember(state) { mutableStateOf(false) }
     val latestTarget by rememberUpdatedState(target)
     val latestDrag by rememberUpdatedState(onDrag)
     val latestSettled by rememberUpdatedState(onSettled)
@@ -1823,26 +1830,31 @@ private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSett
                 latestSettled(page)
                 // The player may have refused the page; go back to its own.
                 withFrameNanos { }
-                glideTo(state, latestTarget)
+                glideTo(state, latestTarget) { rewinding = it }
             }
         }
     }
     LaunchedEffect(state, target) {
-        if (dragFrom[0] < 0) glideTo(state, target)
+        if (dragFrom[0] < 0) glideTo(state, target) { rewinding = it }
     }
+    return rewinding
 }
 
 // Scrolls through every card up to the page, in a short fixed time.
-private suspend fun glideTo(state: PagerState, page: Int) {
+private suspend fun glideTo(state: PagerState, page: Int, onRewind: (Boolean) -> Unit) {
     val pages = page - state.currentPage - state.currentPageOffsetFraction
     if (pages == 0f) return
     val stride = state.layoutInfo.pageSize + state.layoutInfo.pageSpacing
+    val rewind = abs(pages) > 1.5f
     try {
-        if (stride > 0) state.animateScrollBy(pages * stride, tween(if (abs(pages) > 1.5f) 512 else 256))
+        if (rewind) onRewind(true)
+        if (stride > 0) state.animateScrollBy(pages * stride, tween(if (rewind) 512 else 256))
         state.scrollToPage(page)
     } catch (e: CancellationException) {
         // A finger took over the scroll; keep the caller running.
         currentCoroutineContext().ensureActive()
+    } finally {
+        onRewind(false)
     }
 }
 

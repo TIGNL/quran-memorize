@@ -621,6 +621,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadAyah(i: Int, play: Boolean) {
         val a = unitAt(i) ?: return
+        swiping = false
         gapJob?.cancel()
         gapJob = null
         gapRemainingMs = 0L
@@ -831,7 +832,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // Audio stays silent from the start of a swipe until the card settles.
     private var heldPlaying = false
 
+    var swiping by mutableStateOf(false)
+        private set
+
     fun holdForSwipe() {
+        swiping = true
         heldPlaying = isPlaying
         if (isPlaying) togglePlay()
     }
@@ -840,6 +845,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun releaseSwipe() {
         if (heldPlaying && !isPlaying) togglePlay()
         heldPlaying = false
+        swiping = false
     }
 
     // Whether there is a card one step away, sideways or up and down.
