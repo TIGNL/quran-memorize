@@ -2,6 +2,10 @@
 
 package com.qurani.app
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
@@ -220,18 +224,23 @@ fun QuraniApp(vm: PlayerViewModel) {
         LocalLayoutDirection provides LayoutDirection.Rtl,
     ) {
         Box(Modifier.fillMaxSize().background(Cream)) {
-            when (val s = vm.screen) {
-                Screen.Home -> HomeScreen(vm)
-                Screen.Saved -> SavedScreen(vm)
-                Screen.Sections -> SectionsScreen(vm)
-                Screen.AyahList -> AyahListScreen(vm)
-                is Screen.BucketList -> BucketScreen(vm, s.bucket)
-                Screen.Player -> PlayerScreen(vm)
-                Screen.Settings -> SettingsScreen(vm)
-                Screen.GapChoice -> GapChoiceScreen(vm)
-                Screen.DisplayMode -> DisplayModeScreen(vm)
-                Screen.Downloads -> DownloadsScreen(vm)
-                Screen.Done -> DoneScreen(vm)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    when (val s = vm.screen) {
+                        Screen.Home -> HomeScreen(vm)
+                        Screen.Saved -> SavedScreen(vm)
+                        Screen.Sections -> SectionsScreen(vm)
+                        Screen.AyahList -> AyahListScreen(vm)
+                        is Screen.BucketList -> BucketScreen(vm, s.bucket)
+                        Screen.Player -> PlayerScreen(vm)
+                        Screen.Settings -> SettingsScreen(vm)
+                        Screen.GapChoice -> GapChoiceScreen(vm)
+                        Screen.DisplayMode -> DisplayModeScreen(vm)
+                        Screen.Downloads -> DownloadsScreen(vm)
+                        Screen.Done -> DoneScreen(vm)
+                    }
+                }
+                if (vm.screen != Screen.Player && vm.ayahs.isNotEmpty()) MiniPlayerBar(vm)
             }
             val error = vm.errorMessage
             if (error != null) {
@@ -520,6 +529,52 @@ private fun TopBar(
                         IconTapButton(R.drawable.ic_back, "رجوع", onBack)
                     }
                 }
+            }
+        }
+    }
+}
+
+// Same design as the notification, in the app's row sizes.
+@Composable
+private fun MiniPlayerBar(vm: PlayerViewModel) {
+    Box(Modifier.fillMaxWidth().padding(start = Pad, end = Pad, bottom = Pad)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(BarHeight)
+                .clip(RoundedCornerShape(Radius))
+                .background(CardWhite),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // RTL: the title is on the right and the close button on the far left.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(onClick = vm::showPlayer)
+                    .padding(horizontal = Pad),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = vm.sourceTitle,
+                    color = Ink,
+                    fontSize = TitleFontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BarDivider()
+            Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                IconTapButton(
+                    icon = if (vm.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                    contentDescription = if (vm.isPlaying) "إيقاف مؤقت" else "تشغيل",
+                    onClick = vm::togglePlay,
+                )
+            }
+            BarDivider()
+            Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                IconTapButton(R.drawable.ic_close, "إغلاق", vm::closeFromNotification, tint = Danger)
             }
         }
     }
@@ -1746,7 +1801,7 @@ private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
         }
         VerticalPager(
             state = state,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().nestedScroll(rememberHardEnds(state, true)),
             pageSpacing = Pad,
         ) { page ->
             if (page == position) {
@@ -1789,7 +1844,7 @@ private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(
             state = state,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().nestedScroll(rememberHardEnds(state, false)),
             pageSpacing = Pad,
         ) { page ->
             val current = page == target
@@ -1809,7 +1864,6 @@ private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
 @Composable
 private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSettled: (Int) -> Unit): Boolean {
     var rewinding by remember(state) { mutableStateOf(false) }
-    val latestTarget by rememberUpdatedState(target)
     val latestDrag by rememberUpdatedState(onDrag)
     val latestSettled by rememberUpdatedState(onSettled)
     // Page where the finger started dragging, or -1.
@@ -1827,10 +1881,9 @@ private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSett
                 snapshotFlow { state.isScrollInProgress }.first { moving -> !moving }
                 dragFrom[0] = -1
                 val page = state.currentPage
+                // Rest exactly on the card, leaving no scroll distance behind.
+                state.scrollToPage(page)
                 latestSettled(page)
-                // The player may have refused the page; go back to its own.
-                withFrameNanos { }
-                glideTo(state, latestTarget) { rewinding = it }
             }
         }
     }
@@ -1839,6 +1892,27 @@ private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSett
     }
     return rewinding
 }
+
+// Stops a finger from moving the first or last card further out.
+@Composable
+private fun rememberHardEnds(state: PagerState, vertical: Boolean): NestedScrollConnection =
+    remember(state, vertical) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                // Positive means toward the next card: right, or up.
+                val forward = if (vertical) -available.y else available.x
+                val position = state.currentPage + state.currentPageOffsetFraction
+                val outward = (forward > 0f && position > state.pageCount - 1.5f) ||
+                    (forward < 0f && position < 0.5f)
+                return when {
+                    !outward -> Offset.Zero
+                    vertical -> Offset(0f, available.y)
+                    else -> Offset(available.x, 0f)
+                }
+            }
+        }
+    }
 
 // Scrolls through every card up to the page, in a short fixed time.
 private suspend fun glideTo(state: PagerState, page: Int, onRewind: (Boolean) -> Unit) {

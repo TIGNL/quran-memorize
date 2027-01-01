@@ -44,7 +44,7 @@
             android:paddingHorizontal="16dp"
             android:textAlignment="center"
             android:textDirection="rtl"
-            android:textSize="16dp"
+            android:textSize="20dp"
             android:textStyle="bold" />
 
         <ImageView
