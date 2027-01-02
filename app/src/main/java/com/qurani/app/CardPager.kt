@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +29,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -43,6 +45,26 @@ import kotlinx.coroutines.flow.first
 
 // Gap between two cards in the player.
 private val CardGap = 2.dp
+
+// One block of cards: only its four outer corners are rounded.
+private fun groupShape(first: Boolean, last: Boolean, vertical: Boolean): Shape {
+    if (first && last) return RoundedCornerShape(Radius)
+    return if (vertical) {
+        RoundedCornerShape(
+            topStart = if (first) Radius else 0.dp,
+            topEnd = if (first) Radius else 0.dp,
+            bottomStart = if (last) Radius else 0.dp,
+            bottomEnd = if (last) Radius else 0.dp,
+        )
+    } else {
+        RoundedCornerShape(
+            topStart = if (first) Radius else 0.dp,
+            bottomStart = if (first) Radius else 0.dp,
+            topEnd = if (last) Radius else 0.dp,
+            bottomEnd = if (last) Radius else 0.dp,
+        )
+    }
+}
 
 // Everything between the finger and the player on the ayah cards.
 // Sources scroll up and down; the ayahs of the open source scroll sideways.
@@ -92,6 +114,7 @@ private fun SourcesPager(vm: PlayerViewModel, style: TextStyle) {
                         style = style,
                         showPaused = false,
                         modifier = Modifier.fillMaxSize(),
+                        shape = groupShape(page == 0, page == count - 1, vertical = true),
                     )
                 }
             }
@@ -131,6 +154,7 @@ private fun AyahsPager(vm: PlayerViewModel, source: Int, style: TextStyle) {
                 style = style,
                 showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap && !vm.silencedBySwipe,
                 modifier = Modifier.fillMaxSize(),
+                shape = groupShape(page == 0, page == count - 1, vertical = false),
             )
         }
         if (sync.rewinding) TouchBlocker()

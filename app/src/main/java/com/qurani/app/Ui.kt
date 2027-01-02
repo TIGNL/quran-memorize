@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -158,7 +159,7 @@ private val Gap = 8.dp
 internal val Pad = 16.dp
 private val IconGap = 16.dp
 private val Divider = 2.dp
-private val Radius = 24.dp
+internal val Radius = 24.dp
 private val IconSize = 32.dp
 private val ButtonSize = 48.dp
 private val SlotSize = 64.dp
@@ -1689,13 +1690,14 @@ internal fun AyahCardBody(
     style: TextStyle,
     showPaused: Boolean,
     modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(Radius),
 ) {
     val density = LocalDensity.current
     val highlight = WordHighlight
     val ink = Ink
     BoxWithConstraints(
         modifier = modifier
-            .clip(RoundedCornerShape(Radius))
+            .clip(shape)
             .background(CardWhite),
     ) {
         val padPx = with(density) { Pad.toPx() }
