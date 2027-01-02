@@ -147,9 +147,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     // Current source: either a surah (currentSurah != null) or an Ayah item.
-    private var currentSurah: Int? = null
+    // State, so the card pagers see a change of source even when the current
+    // piece stays the basmala (-1 in both sources).
+    private var currentSurah by mutableStateOf<Int?>(null)
     private var currentSurahAudio: String? = null
-    private var currentItemId: String? = null
+    private var currentItemId by mutableStateOf<String?>(null)
     private var playerBack: Screen = Screen.Sections
 
     private val player: ExoPlayer = ExoPlayer.Builder(app).build()
