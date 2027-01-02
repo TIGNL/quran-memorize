@@ -2,36 +2,16 @@
 
 package com.qurani.app
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.foundation.LocalOverscrollConfiguration
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.input.pointer.PointerEventPass
-import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.currentCoroutineContext
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.key
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.gestures.animateScrollBy
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -68,14 +48,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,9 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
-import kotlin.math.abs
 
 // ---------- Palette (light and dark, green and gold identity) ----------
 
@@ -179,7 +155,7 @@ private val AmiriQuran = FontFamily(Font(R.font.amiri_quran))
 // Every bar and every row is 64 high; the round button is 48 with a 32 icon.
 // Row text is 20sp, title text is 24sp.
 private val Gap = 8.dp
-private val Pad = 16.dp
+internal val Pad = 16.dp
 private val IconGap = 16.dp
 private val Divider = 2.dp
 private val Radius = 24.dp
@@ -335,7 +311,7 @@ private fun SheetActionRow(
             text = text,
             color = Ink,
             fontSize = RowFontSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = Pad),
@@ -354,7 +330,7 @@ private fun TitleRow(text: String) {
             text = text,
             color = Ink,
             fontSize = TitleFontSize,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Normal,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -445,7 +421,7 @@ private fun BigButton(
             text = text,
             color = Ink,
             fontSize = RowFontSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = Pad),
@@ -459,7 +435,7 @@ private fun SectionLabel(text: String) {
     Text(
         text = text,
         fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Normal,
         color = PrimaryText,
         modifier = Modifier.padding(bottom = Gap),
     )
@@ -516,7 +492,7 @@ private fun TopBar(
                     text = title,
                     color = Ink,
                     fontSize = TitleFontSize,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -546,7 +522,15 @@ private fun MiniPlayerBar(vm: PlayerViewModel) {
                 .background(CardWhite),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // RTL: the title is on the right and the close button on the far left.
+            // RTL: play on the far right, close on the far left, as in the notification.
+            Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                IconTapButton(
+                    icon = if (vm.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                    contentDescription = if (vm.isPlaying) "إيقاف مؤقت" else "تشغيل",
+                    onClick = vm::togglePlay,
+                )
+            }
+            BarDivider()
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -559,17 +543,9 @@ private fun MiniPlayerBar(vm: PlayerViewModel) {
                     text = vm.sourceTitle,
                     color = Ink,
                     fontSize = TitleFontSize,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BarDivider()
-            Box(Modifier.width(SlotSize).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                IconTapButton(
-                    icon = if (vm.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                    contentDescription = if (vm.isPlaying) "إيقاف مؤقت" else "تشغيل",
-                    onClick = vm::togglePlay,
                 )
             }
             BarDivider()
@@ -994,7 +970,7 @@ private fun ListRow(
         Text(
             text = title,
             fontSize = RowFontSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
             color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1134,7 +1110,7 @@ private fun SettingsRow(
         Text(
             text = title,
             fontSize = RowFontSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
             color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1298,7 +1274,7 @@ private fun ChoiceRow(
         Text(
             text = title,
             fontSize = RowFontSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
             color = Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1350,7 +1326,7 @@ private fun DownloadsActionButton(
             text = text,
             color = if (enabled) PrimaryText else Muted,
             fontSize = RowFontSize,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Normal,
         )
     }
 }
@@ -1443,7 +1419,7 @@ private fun DownloadRow(
             Text(
                 text = name,
                 fontSize = RowFontSize,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Normal,
                 color = Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1464,7 +1440,7 @@ private fun DownloadRow(
                             text = "${state.progress.coerceIn(0, 100)}",
                             color = PrimaryText,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Normal,
                         )
                     }
                 }
@@ -1522,88 +1498,7 @@ private fun PlayerScreen(vm: PlayerViewModel) {
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // A swipe toward a side with no card is dropped before the pagers see it.
-                        .pointerInput(vm) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                var blocked: Boolean? = null
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val moved = change.position - down.position
-                                    val touchSlop = viewConfiguration.touchSlop
-                                    if (blocked == null && (abs(moved.x) > touchSlop || abs(moved.y) > touchSlop)) {
-                                        // Right goes to the next ayah, up to the next source.
-                                        blocked = if (abs(moved.x) >= abs(moved.y)) {
-                                            !vm.hasAyahCard(if (moved.x > 0) 1 else -1)
-                                        } else {
-                                            !vm.hasSourceCard(if (moved.y < 0) 1 else -1)
-                                        }
-                                    }
-                                    if (blocked == true) change.consume()
-                                }
-                            }
-                        }
-                        .pointerInput(vm) {
-                            val touchSlop = viewConfiguration.touchSlop
-                            val tapDelayMs = 256L
-                            val bandPx = 128.dp.toPx()
-                            val dividerPx = 2.dp.toPx()
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val topZone = (size.height - bandPx - dividerPx * 2) / 2f
-                                val bandTop = topZone + dividerPx
-                                val bandBottom = bandTop + bandPx
-                                val onText = down.position.y in bandTop..bandBottom
-                                var swiped = down.isConsumed
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null) break
-                                    // The pagers consume swipes; only clean taps are handled here.
-                                    if (change.isConsumed ||
-                                        (change.position - down.position).getDistance() > touchSlop
-                                    ) swiped = true
-                                    if (!change.pressed) break
-                                }
-                                if (swiped) return@awaitEachGesture
-                                if (onText) {
-                                    // On the ayah band: one tap repeats the ayah,
-                                    // two taps in a row restart the source.
-                                    val second = withTimeoutOrNull(tapDelayMs) {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                    }
-                                    if (second != null) {
-                                        var swipe = second.isConsumed
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == second.id } ?: break
-                                            if (change.isConsumed ||
-                                                (change.position - second.position).getDistance() > touchSlop
-                                            ) swipe = true
-                                            if (!change.pressed) break
-                                        }
-                                        // A swipe right after a tap is only a swipe.
-                                        if (!swipe) vm.restartSource()
-                                    } else {
-                                        vm.repeatCurrentAyah()
-                                    }
-                                } else {
-                                    // Outside the band: one tap toggles play/pause.
-                                    vm.togglePlay()
-                                }
-                            }
-                        },
-                ) {
-                    // No glow at the ends of the card pagers.
-                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                        AyahPagers(vm, ayahStyle)
-                    }
-                }
+                CardPager(vm, ayahStyle)
             }
         }
 
@@ -1785,157 +1680,10 @@ private fun splitAyahParts(measurer: TextMeasurer, text: String, maxWidth: Int, 
     return parts
 }
 
-// Sources scroll up and down; the ayahs of the open source scroll sideways.
-@Composable
-private fun AyahPagers(vm: PlayerViewModel, style: TextStyle) {
-    key(vm.isSurahSource()) {
-        val count = vm.sourceCount()
-        val position = vm.sourcePosition()
-        val state = remember { PagerState(currentPage = position) { count } }
-        val rewinding = SyncPager(state, position, vm::holdForSwipe, vm::openSourceAt)
-        // The card being left keeps the ayah it was showing until it is off screen.
-        val last = remember { arrayOfNulls<Pair<Int, Ayah?>>(1) }
-        val ayah = vm.currentAyah()
-        SideEffect {
-            if (state.currentPage == position && !state.isScrollInProgress) last[0] = position to ayah
-        }
-        VerticalPager(
-            state = state,
-            modifier = Modifier.fillMaxSize().nestedScroll(rememberHardEnds(state, true)),
-            pageSpacing = Pad,
-        ) { page ->
-            if (page == position) {
-                SourcePager(vm, position, style)
-            } else {
-                val left = last[0]
-                AyahCardBody(
-                    ayah = if (left != null && left.first == page) left.second else vm.sourceFirstAyah(page),
-                    activeWord = -1,
-                    style = style,
-                    showPaused = false,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        if (rewinding) TouchBlocker()
-    }
-}
-
-// Covers a moving card so that touches do not reach it.
-@Composable
-private fun TouchBlocker() {
-    Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) awaitPointerEvent().changes.forEach { it.consume() }
-            }
-        },
-    )
-}
-
-@Composable
-private fun SourcePager(vm: PlayerViewModel, source: Int, style: TextStyle) {
-    val first = vm.firstIndex()
-    val count = vm.ayahs.size - first
-    val target = (vm.index - first).coerceIn(0, (count - 1).coerceAtLeast(0))
-    // Not saveable: a source opened again starts from its current ayah.
-    val state = remember(source) { PagerState(currentPage = target) { count } }
-    val rewinding = SyncPager(state, target, vm::holdForSwipe) { page -> vm.goToAyah(page + first) }
-    Box(Modifier.fillMaxSize()) {
-        HorizontalPager(
-            state = state,
-            modifier = Modifier.fillMaxSize().nestedScroll(rememberHardEnds(state, false)),
-            pageSpacing = Pad,
-        ) { page ->
-            val current = page == target
-            AyahCardBody(
-                ayah = if (current) vm.currentAyah() else vm.ayahAt(page + first),
-                activeWord = if (current) vm.wordIndex else -1,
-                style = style,
-                showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap && !vm.swiping,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (rewinding) TouchBlocker()
-    }
-}
-
-// Keeps a pager and the player on the same page, in both directions.
-@Composable
-private fun SyncPager(state: PagerState, target: Int, onDrag: () -> Unit, onSettled: (Int) -> Unit): Boolean {
-    var rewinding by remember(state) { mutableStateOf(false) }
-    val latestDrag by rememberUpdatedState(onDrag)
-    val latestSettled by rememberUpdatedState(onSettled)
-    // Page where the finger started dragging, or -1.
-    val dragFrom = remember(state) { intArrayOf(-1) }
-
-    LaunchedEffect(state) {
-        state.interactionSource.interactions.collectLatest {
-            if (it is DragInteraction.Start) {
-                if (dragFrom[0] < 0) {
-                    dragFrom[0] = state.currentPage
-                    latestDrag()
-                }
-            } else if (it is DragInteraction.Stop || it is DragInteraction.Cancel) {
-                withFrameNanos { }
-                snapshotFlow { state.isScrollInProgress }.first { moving -> !moving }
-                dragFrom[0] = -1
-                val page = state.currentPage
-                // Rest exactly on the card, leaving no scroll distance behind.
-                state.scrollToPage(page)
-                latestSettled(page)
-            }
-        }
-    }
-    LaunchedEffect(state, target) {
-        if (dragFrom[0] < 0) glideTo(state, target) { rewinding = it }
-    }
-    return rewinding
-}
-
-// Stops a finger from moving the first or last card further out.
-@Composable
-private fun rememberHardEnds(state: PagerState, vertical: Boolean): NestedScrollConnection =
-    remember(state, vertical) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                // Positive means toward the next card: right, or up.
-                val forward = if (vertical) -available.y else available.x
-                val position = state.currentPage + state.currentPageOffsetFraction
-                val outward = (forward > 0f && position > state.pageCount - 1.5f) ||
-                    (forward < 0f && position < 0.5f)
-                return when {
-                    !outward -> Offset.Zero
-                    vertical -> Offset(0f, available.y)
-                    else -> Offset(available.x, 0f)
-                }
-            }
-        }
-    }
-
-// Scrolls through every card up to the page, in a short fixed time.
-private suspend fun glideTo(state: PagerState, page: Int, onRewind: (Boolean) -> Unit) {
-    val pages = page - state.currentPage - state.currentPageOffsetFraction
-    if (pages == 0f) return
-    val stride = state.layoutInfo.pageSize + state.layoutInfo.pageSpacing
-    val rewind = abs(pages) > 1.5f
-    try {
-        if (rewind) onRewind(true)
-        if (stride > 0) state.animateScrollBy(pages * stride, tween(if (rewind) 512 else 256))
-        state.scrollToPage(page)
-    } catch (e: CancellationException) {
-        // A finger took over the scroll; keep the caller running.
-        currentCoroutineContext().ensureActive()
-    } finally {
-        onRewind(false)
-    }
-}
-
 // One full ayah card: top empty zone, fixed two-line text band and bottom empty
 // zone, separated by real background-coloured gaps.
 @Composable
-private fun AyahCardBody(
+internal fun AyahCardBody(
     ayah: Ayah?,
     activeWord: Int,
     style: TextStyle,
