@@ -47,24 +47,19 @@ import kotlinx.coroutines.flow.first
 private val CardGap = 2.dp
 
 // One block of cards: only its four outer corners are rounded.
-private fun groupShape(first: Boolean, last: Boolean, vertical: Boolean): Shape {
-    if (first && last) return RoundedCornerShape(Radius)
-    return if (vertical) {
-        RoundedCornerShape(
-            topStart = if (first) Radius else 0.dp,
-            topEnd = if (first) Radius else 0.dp,
-            bottomStart = if (last) Radius else 0.dp,
-            bottomEnd = if (last) Radius else 0.dp,
-        )
-    } else {
-        RoundedCornerShape(
-            topStart = if (first) Radius else 0.dp,
-            bottomStart = if (first) Radius else 0.dp,
-            topEnd = if (last) Radius else 0.dp,
-            bottomEnd = if (last) Radius else 0.dp,
-        )
-    }
-}
+// The block is every surah (top to bottom) with all its ayahs (right to left).
+// In RTL, start is right and end is left.
+private fun groupShape(
+    topRight: Boolean,
+    bottomRight: Boolean,
+    topLeft: Boolean,
+    bottomLeft: Boolean,
+): Shape = RoundedCornerShape(
+    topStart = if (topRight) Radius else 0.dp,
+    bottomStart = if (bottomRight) Radius else 0.dp,
+    topEnd = if (topLeft) Radius else 0.dp,
+    bottomEnd = if (bottomLeft) Radius else 0.dp,
+)
 
 // Everything between the finger and the player on the ayah cards.
 // Sources scroll up and down; the ayahs of the open source scroll sideways.
@@ -114,7 +109,12 @@ private fun SourcesPager(vm: PlayerViewModel, style: TextStyle) {
                         style = style,
                         showPaused = false,
                         modifier = Modifier.fillMaxSize(),
-                        shape = groupShape(page == 0, page == count - 1, vertical = true),
+                        shape = groupShape(
+                            topRight = page == 0,
+                            bottomRight = page == count - 1,
+                            topLeft = false,
+                            bottomLeft = false,
+                        ),
                     )
                 }
             }
@@ -127,6 +127,7 @@ private fun SourcesPager(vm: PlayerViewModel, style: TextStyle) {
 private fun AyahsPager(vm: PlayerViewModel, source: Int, style: TextStyle) {
     val first = vm.firstIndex()
     val count = vm.ayahs.size - first
+    val total = vm.sourceCount()
     val target = (vm.index - first).coerceIn(0, (count - 1).coerceAtLeast(0))
     // Not saveable: a source opened again starts from its current ayah.
     val state = remember(source) { PagerState(currentPage = target) { count } }
@@ -154,7 +155,12 @@ private fun AyahsPager(vm: PlayerViewModel, source: Int, style: TextStyle) {
                 style = style,
                 showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap && !vm.silencedBySwipe,
                 modifier = Modifier.fillMaxSize(),
-                shape = groupShape(page == 0, page == count - 1, vertical = false),
+                shape = groupShape(
+                    topRight = source == 0 && page == 0,
+                    bottomRight = source == total - 1 && page == 0,
+                    topLeft = source == 0 && page == count - 1,
+                    bottomLeft = source == total - 1 && page == count - 1,
+                ),
             )
         }
         if (sync.rewinding) TouchBlocker()

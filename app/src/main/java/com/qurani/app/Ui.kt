@@ -116,6 +116,23 @@ private val LightColors = QColors(
     danger = Color(0xFFB3261E),
 )
 
+// Mixed display mode: the colors given by the user, the rest as in the white mode.
+private val MixedColors = QColors(
+    bg = Color(0xFF204000),
+    card = Color(0xFFC0C0C0),
+    primary = Color(0xFF1B5E20),
+    primaryText = Color(0xFF408000),
+    primarySoft = Color(0x40408000),
+    primaryMid = Color(0x80408000),
+    accent = Color(0xFFC9A227),
+    orange = Color(0xFFF57C00),
+    speed = Color(0xFF2E7D32),
+    muted = Color(0xFF6B6B6B),
+    ink = Color(0xFF1A1A1A),
+    highlight = Color(0x66F5B942),
+    danger = Color(0xFFB3261E),
+)
+
 private val DarkColors = QColors(
     bg = Color(0xFF0E130F),
     card = Color(0xFF1C241E),
@@ -180,11 +197,16 @@ private val AyahTextStyle = TextStyle(
 @Composable
 fun QuraniApp(vm: PlayerViewModel) {
     val dark = when (vm.themeMode) {
-        PlayerViewModel.THEME_LIGHT -> false
+        PlayerViewModel.THEME_LIGHT, PlayerViewModel.THEME_MIXED -> false
         PlayerViewModel.THEME_DARK -> true
         else -> isSystemInDarkTheme()
     }
-    val colors = if (dark) DarkColors else LightColors
+    val colors = when (vm.themeMode) {
+        PlayerViewModel.THEME_LIGHT -> LightColors
+        PlayerViewModel.THEME_DARK -> DarkColors
+        PlayerViewModel.THEME_MIXED -> MixedColors
+        else -> if (isSystemInDarkTheme()) DarkColors else LightColors
+    }
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window
@@ -1184,8 +1206,8 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
                     )
                     RowDivider()
                     ChoiceRow(
-                        title = "مدة الآية وربعها",
-                        description = "مدة الآية وربعها كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        title = "مدة الآية و ربعها",
+                        description = "مدة الآية و ربعها كفترة توقف بين الآيات للتكرار خلف القارئ",
                         selected = vm.gapMode == 2,
                         onClick = {
                             vm.updateGapMode(2)
@@ -1242,6 +1264,16 @@ private fun DisplayModeScreen(vm: PlayerViewModel) {
                         selected = vm.themeMode == PlayerViewModel.THEME_DARK,
                         onClick = {
                             vm.updateThemeMode(PlayerViewModel.THEME_DARK)
+                            vm.navigateBack()
+                        },
+                    )
+                    RowDivider()
+                    ChoiceRow(
+                        title = "مختلط",
+                        description = "ألوان خاصة",
+                        selected = vm.themeMode == PlayerViewModel.THEME_MIXED,
+                        onClick = {
+                            vm.updateThemeMode(PlayerViewModel.THEME_MIXED)
                             vm.navigateBack()
                         },
                     )

@@ -23,19 +23,23 @@ const RECITERS = [
   },
 ];
 
-// Short surahs (15 ayahs or fewer): name by surah number.
+// Surahs in the app: name by surah number.
 const SURAH_NAMES = {
   1: 'الفاتحة',
+  81: 'التكوير', 82: 'الانفطار', 84: 'الانشقاق', 86: 'الطارق', 87: 'الأعلى',
+  88: 'الغاشية', 90: 'البلد', 92: 'الليل', 96: 'العلق',
   91: 'الشمس', 93: 'الضحى', 94: 'الشرح', 95: 'التين', 97: 'القدر',
   99: 'الزلزلة', 100: 'العاديات', 101: 'القارعة', 102: 'التكاثر', 103: 'العصر',
   104: 'الهمزة', 105: 'الفيل', 106: 'قريش', 107: 'الماعون', 108: 'الكوثر',
   109: 'الكافرون', 110: 'النصر', 111: 'المسد', 112: 'الإخلاص', 113: 'الفلق', 114: 'الناس',
 };
 
-// Order of the short surahs in the app, by their number of letters.
+// Order of the surahs in the app. The short surahs are ordered by their number
+// of letters; the nine added surahs come after them.
 const SURAH_ORDER = [
   108, 112, 103, 113, 106, 110, 114, 111, 109, 105, 94,
   97, 107, 102, 104, 1, 99, 95, 101, 100, 93, 91,
+  81, 82, 84, 86, 87, 88, 90, 92, 96,
 ];
 
 // Ayat al-Kursi (2:255) phrases, each given by its first and last word in

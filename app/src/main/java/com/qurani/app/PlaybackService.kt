@@ -99,7 +99,7 @@ class PlaybackService : Service() {
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
         val dark = when (model?.themeMode) {
-            PlayerViewModel.THEME_LIGHT -> false
+            PlayerViewModel.THEME_LIGHT, PlayerViewModel.THEME_MIXED -> false
             PlayerViewModel.THEME_DARK -> true
             else -> night
         }

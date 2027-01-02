@@ -55,6 +55,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val THEME_SYSTEM = 0
         const val THEME_LIGHT = 1
         const val THEME_DARK = 2
+        const val THEME_MIXED = 3
         private const val NETWORK_ERROR = "تحقق من الإنترنت"
         const val FADE_MS = 2000L
         const val PREVIEW_PIECES = 2
@@ -113,7 +114,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var gapMode by mutableStateOf(prefs.getInt(PREF_GAP_MODE, GAP_AYAH))
         private set
 
-    // Settings: display mode (follow system, white, dark).
+    // Settings: display mode (follow system, white, dark, mixed).
     var themeMode by mutableStateOf(prefs.getInt(PREF_THEME, THEME_SYSTEM))
         private set
 
@@ -121,13 +122,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         get() = when (themeMode) {
             THEME_LIGHT -> "أبيض"
             THEME_DARK -> "داكن"
+            THEME_MIXED -> "مختلط"
             else -> "حسب النظام"
         }
 
     val gapSummary: String
         get() = when (gapMode) {
             GAP_AYAH_MINUS_QUARTER -> "مدة الآية إلا ربعها كفترة توقف بين الآيات للتكرار خلف القارئ"
-            GAP_AYAH_PLUS_QUARTER -> "مدة الآية وربعها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            GAP_AYAH_PLUS_QUARTER -> "مدة الآية و ربعها كفترة توقف بين الآيات للتكرار خلف القارئ"
             else -> "مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ"
         }
 

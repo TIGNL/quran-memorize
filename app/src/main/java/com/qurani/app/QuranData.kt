@@ -51,7 +51,7 @@ data class Reciter(
 data class Bucket(val min: Int, val max: Int, val title: String) {
     companion object {
         val ALL = listOf(
-            Bucket(1, 15, "سور قصيرة"),
+            Bucket(1, 29, "سور قصيرة"),
         )
     }
 }
