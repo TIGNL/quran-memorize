@@ -214,8 +214,8 @@ private fun rememberHardEnds(state: PagerState, vertical: Boolean): NestedScroll
                 // Positive means toward the next card: right, or up.
                 val forward = if (vertical) -available.y else available.x
                 val position = state.currentPage + state.currentPageOffsetFraction
-                val outward = (forward > 0f && position > state.pageCount - 1.5f) ||
-                    (forward < 0f && position < 0.5f)
+                val outward = (forward > 0f && position >= state.pageCount - 1f) ||
+                    (forward < 0f && position <= 0f)
                 return when {
                     !outward -> Offset.Zero
                     vertical -> Offset(0f, available.y)
