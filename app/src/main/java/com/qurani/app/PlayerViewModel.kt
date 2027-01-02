@@ -481,14 +481,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Opening items ----------
 
     fun openSurah(s: Surah) {
-        finishPreview(resume = false)
         val same = currentSurah == s.surah && currentItemId == null
-        if (same && (isPlaying || inGap)) {
-            // Background audio for this surah is still active: just return to it.
+        if (same) {
+            // The same surah is still loaded: return to it where it stopped,
+            // and let a preview hand the audio back to it.
+            finishPreview(resume = true)
             playerBack = screen
             screen = Screen.Player
             return
         }
+        finishPreview(resume = false)
         playerBack = screen
         currentSurah = s.surah
         currentSurahAudio = s.audio
@@ -501,14 +503,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openAyahItem(item: AyahItem) {
-        finishPreview(resume = false)
         val same = currentSurah == null && currentItemId == item.id
-        if (same && (isPlaying || inGap)) {
-            // The same ayah item is still active: just return to it at its current place.
+        if (same) {
+            // The same item is still loaded: return to it where it stopped.
+            finishPreview(resume = true)
             playerBack = screen
             screen = Screen.Player
             return
         }
+        finishPreview(resume = false)
         playerBack = screen
         currentSurah = null
         currentSurahAudio = null
@@ -620,6 +623,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadAyah(i: Int, play: Boolean) {
+        // A new piece stops any list preview so the two never sound at once.
+        finishPreview(resume = false)
         val a = unitAt(i) ?: return
         swiping = false
         gapJob?.cancel()
@@ -695,7 +700,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onAyahEnded() {
-        stopWordTracking(clear = true)
+        // Keep the last word: the card stays on the part it reached during the pause.
+        stopWordTracking(clear = false)
         val played = ayahPlayedMs + (SystemClock.elapsedRealtime() - playStartAt)
         ayahPlayedMs = played
         // No pause for repetition after the basmala.
@@ -772,6 +778,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlay() {
         if (ayahs.isEmpty()) return
+        // A list preview plays over the main source: stop it before touching playback.
+        if (previewingKey != null) {
+            finishPreview(resume = true)
+            if (isPlaying || inGap) return
+        }
         if (inGap) {
             // Pause during the pause after an ayah: keep the remaining time.
             val remaining = (gapEndAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
@@ -799,6 +810,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
                 restartSource()
+            } else if (player.playbackState == Player.STATE_IDLE) {
+                // After a playback error the player is idle: reload the current piece.
+                loadAyah(index, play = true)
             } else {
                 errorMessage = null
                 clockResume()
