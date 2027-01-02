@@ -289,6 +289,8 @@ private fun Modifier.cardTaps(vm: PlayerViewModel) = pointerInput(vm) {
             vm.repeatCurrentAyah()
             return@awaitEachGesture
         }
+        // Both taps must be on the ayah band for a double tap.
+        val secondOnText = second.position.y in bandTop..(bandTop + bandPx)
         var swipe = second.isConsumed
         while (true) {
             val change = awaitPointerEvent().changes.firstOrNull { it.id == second.id } ?: break
@@ -296,6 +298,8 @@ private fun Modifier.cardTaps(vm: PlayerViewModel) = pointerInput(vm) {
             if (!change.pressed) break
         }
         // A swipe right after a tap is only a swipe.
-        if (!swipe) vm.restartSource()
+        if (!swipe) {
+            if (secondOnText) vm.restartSource() else vm.repeatCurrentAyah()
+        }
     }
 }

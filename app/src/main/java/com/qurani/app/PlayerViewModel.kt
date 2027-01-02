@@ -298,6 +298,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun leavePlayer() {
         finishPreview(resume = false)
+        // A swipe cut off by leaving the player must not leave playback paused.
+        releaseSwipe()
         screen = playerBack
     }
 
@@ -540,6 +542,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         gapEndAt = 0L
         inGap = false
         isPlaying = false
+        heldPlaying = false
+        swiping = false
         stopWordTracking(clear = true)
         player.stop()
     }
