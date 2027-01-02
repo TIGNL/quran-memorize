@@ -63,8 +63,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         const val PREF_GAP_MODE = "gap_mode"
         private const val PREF_THEME = "theme_mode"
         const val GAP_AYAH = 0
-        const val GAP_QUARTER = 1
-        const val GAP_HALF = 2
+        const val GAP_HALF_AYAH = 1
+        const val GAP_AYAH_AND_HALF = 2
         const val AYAH_LEAD_MS = 80L
         const val AYAH_TAIL_MS = 250L
         const val AYAH_END_TAIL_MS = 400L
@@ -126,9 +126,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     val gapSummary: String
         get() = when (gapMode) {
-            GAP_QUARTER -> "مدة الآية وربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
-            GAP_HALF -> "مدة الآية ونصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
-            else -> "مدة الآية فقط كفترة توقف بين الآيات للتكرار خلف القارئ"
+            GAP_HALF_AYAH -> "نصف مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ"
+            GAP_AYAH_AND_HALF -> "مدة الآية ونصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ"
+            else -> "مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ"
         }
 
     // Downloads (surah number -> state).
@@ -716,8 +716,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             inGap = true
             isPlaying = true
             val gapMs = when (gapMode) {
-                GAP_QUARTER -> played * 5 / 4
-                GAP_HALF -> played * 3 / 2
+                GAP_HALF_AYAH -> played / 2
+                GAP_AYAH_AND_HALF -> played * 3 / 2
                 else -> played
             }.coerceAtLeast(300L)
             startGapTimer(gapMs)
@@ -854,6 +854,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var swiping by mutableStateOf(false)
         private set
+
+    // Audio was playing and the swipe silenced it: no resume icon on that card.
+    val silencedBySwipe: Boolean get() = swiping && heldPlaying
 
     fun holdForSwipe() {
         swiping = true

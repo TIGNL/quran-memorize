@@ -41,6 +41,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
+// Gap between two cards in the player.
+private val CardGap = 2.dp
+
 // Everything between the finger and the player on the ayah cards.
 // Sources scroll up and down; the ayahs of the open source scroll sideways.
 // The player is the only source of truth: a pager either follows it, or is
@@ -77,7 +80,7 @@ private fun SourcesPager(vm: PlayerViewModel, style: TextStyle) {
             VerticalPager(
                 state = sync.state,
                 modifier = Modifier.fillMaxSize().nestedScroll(rememberHardEnds(sync.state, true)),
-                pageSpacing = Pad,
+                pageSpacing = CardGap,
             ) { page ->
                 if (page == position) {
                     AyahsPager(vm, position, style)
@@ -119,14 +122,14 @@ private fun AyahsPager(vm: PlayerViewModel, source: Int, style: TextStyle) {
         HorizontalPager(
             state = state,
             modifier = Modifier.fillMaxSize().nestedScroll(rememberHardEnds(state, false)),
-            pageSpacing = Pad,
+            pageSpacing = CardGap,
         ) { page ->
             val current = page == target
             AyahCardBody(
                 ayah = if (current) vm.currentAyah() else vm.ayahAt(page + first),
                 activeWord = if (current) vm.wordIndex else -1,
                 style = style,
-                showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap && !vm.swiping,
+                showPaused = current && vm.currentAyah() != null && !vm.isPlaying && !vm.inGap && !vm.silencedBySwipe,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -274,7 +277,13 @@ private fun Modifier.cardTaps(vm: PlayerViewModel) = pointerInput(vm) {
         }
         // A swipe right after a tap is only a swipe.
         if (!swipe) {
-            if (secondOnText) vm.restartSource() else vm.repeatCurrentAyah()
+            if (secondOnText) {
+                vm.restartSource()
+            } else {
+                // Two separate taps: repeat the ayah, then play/pause.
+                vm.repeatCurrentAyah()
+                vm.togglePlay()
+            }
         }
     }
 }

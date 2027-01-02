@@ -1163,21 +1163,21 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
             ) {
                 Column {
                     ChoiceRow(
-                        title = "مدة الآية فقط",
-                        description = "نفس مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
-                        selected = vm.gapMode == 0,
+                        title = "نصف مدة الآية",
+                        description = "نصف مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        selected = vm.gapMode == 1,
                         onClick = {
-                            vm.updateGapMode(0)
+                            vm.updateGapMode(1)
                             vm.navigateBack()
                         },
                     )
                     RowDivider()
                     ChoiceRow(
-                        title = "مدة الآية وربع مدتها",
-                        description = "مدة الآية + ربع مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
-                        selected = vm.gapMode == 1,
+                        title = "مدة الآية",
+                        description = "نفس مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        selected = vm.gapMode == 0,
                         onClick = {
-                            vm.updateGapMode(1)
+                            vm.updateGapMode(0)
                             vm.navigateBack()
                         },
                     )
