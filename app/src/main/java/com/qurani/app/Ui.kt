@@ -1164,8 +1164,8 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
             ) {
                 Column {
                     ChoiceRow(
-                        title = "نصف مدة الآية",
-                        description = "نصف مدة الآية كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        title = "مدة الآية إلا ربعها",
+                        description = "مدة الآية إلا ربعها كفترة توقف بين الآيات للتكرار خلف القارئ",
                         selected = vm.gapMode == 1,
                         onClick = {
                             vm.updateGapMode(1)
@@ -1184,8 +1184,8 @@ private fun GapChoiceScreen(vm: PlayerViewModel) {
                     )
                     RowDivider()
                     ChoiceRow(
-                        title = "مدة الآية ونصف مدتها",
-                        description = "مدة الآية + نصف مدتها كفترة توقف بين الآيات للتكرار خلف القارئ",
+                        title = "مدة الآية وربعها",
+                        description = "مدة الآية وربعها كفترة توقف بين الآيات للتكرار خلف القارئ",
                         selected = vm.gapMode == 2,
                         onClick = {
                             vm.updateGapMode(2)
