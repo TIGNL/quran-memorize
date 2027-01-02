@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -48,7 +47,7 @@ import kotlinx.coroutines.flow.first
 // being dragged and reports the card it came to rest on.
 @Composable
 internal fun CardPager(vm: PlayerViewModel, style: TextStyle) {
-    Box(Modifier.fillMaxSize().dropSwipesWithoutCard(vm).cardTaps(vm)) {
+    Box(Modifier.fillMaxSize().cardTaps(vm)) {
         // No glow at the ends.
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
             SourcesPager(vm, style)
@@ -235,30 +234,6 @@ private fun TouchBlocker() {
             }
         },
     )
-}
-
-// A swipe toward a side with no card is dropped before the pagers see it.
-private fun Modifier.dropSwipesWithoutCard(vm: PlayerViewModel) = pointerInput(vm) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        var blocked: Boolean? = null
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) break
-            val moved = change.position - down.position
-            val slop = viewConfiguration.touchSlop
-            if (blocked == null && (abs(moved.x) > slop || abs(moved.y) > slop)) {
-                // Right goes to the next ayah, up to the next source.
-                blocked = if (abs(moved.x) >= abs(moved.y)) {
-                    !vm.hasAyahCard(if (moved.x > 0) 1 else -1)
-                } else {
-                    !vm.hasSourceCard(if (moved.y < 0) 1 else -1)
-                }
-            }
-            if (blocked == true) change.consume()
-        }
-    }
 }
 
 // Clean taps only; swipes are consumed by the pagers.
